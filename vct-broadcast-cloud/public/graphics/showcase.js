@@ -15,8 +15,9 @@
  const customBackdrop=document.getElementById('customBackdrop');
  const flash=document.getElementById('flash');
  const assetPrefix=connected?'/bundles/vct-team-showcase/asset-library/':'../data/';
- const asset=relative=>relative && /^(teams|clients)\/[a-z0-9_/-]+\.(png|jpe?g|webp)$/i.test(relative) && !relative.includes('..') ? assetPrefix+relative : '';
- const fontUrl=relative=>relative && /^clients\/fonts\/font-[a-z0-9-]{1,32}-[a-z0-9]{6,16}\.(woff2?|ttf|otf)$/i.test(relative)?assetPrefix+relative:'';
+ const keySuffix=qs.get('key')?`?key=${encodeURIComponent(qs.get('key'))}`:'';
+ const asset=relative=>relative && /^(teams|clients)\/[a-z0-9_/-]+\.(png|jpe?g|webp)$/i.test(relative) && !relative.includes('..') ? assetPrefix+relative+keySuffix : '';
+ const fontUrl=relative=>relative && /^clients\/fonts\/font-[a-z0-9-]{1,32}-[a-z0-9]{6,16}\.(woff2?|ttf|otf)$/i.test(relative)?assetPrefix+relative+keySuffix:'';
  const builtInFontStacks={'Impact':'Impact, "Arial Narrow", Arial, sans-serif','Arial':'Arial, Helvetica, sans-serif','Arial Narrow':'"Arial Narrow", Arial, sans-serif','Georgia':'Georgia, serif','Trebuchet MS':'"Trebuchet MS", sans-serif','Verdana':'Verdana, sans-serif','Courier New':'"Courier New", monospace'};
  let state=null, timeline=null, currentSeq=-1, pendingSeq=-1, selectedLayerId='base-player-0';
  const $=(sel)=>root.querySelector(sel);
@@ -154,6 +155,7 @@
    const modeType=scene?.celebration;
    const mastheadSpans=$$('.masthead > span');
    const footSpans=$$('.showcaseFoot > span');
+   if(mastheadSpans[0]&&scene?.gameProfile?.masthead)mastheadSpans[0].textContent=scene.gameProfile.masthead;
    if(!['game-win','round-win','series-win'].includes(modeType)){
      delete root.dataset.celebration;
      victoryOverlay.hidden=true;

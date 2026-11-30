@@ -7,9 +7,10 @@
   const connected=typeof nodecg!=='undefined';
   const viewport=document.getElementById('viewport'),stage=document.getElementById('stage'),root=document.getElementById('scoreboard');
   const assetPrefix=connected?'/bundles/vct-team-showcase/asset-library/':'../data/';
+  const keySuffix=query.get('key')?`?key=${encodeURIComponent(query.get('key'))}`:'';
   const imageOk=value=>typeof value==='string'&&/^(?:teams|clients)\/[a-z0-9_/-]+\.(?:png|jpe?g|webp)$/i.test(value)&&!value.includes('..');
-  const asset=value=>imageOk(value)?assetPrefix+value:'';
-  const fontUrl=value=>/^clients\/fonts\/font-[a-z0-9-]{1,32}-[a-z0-9]{6,16}\.(?:woff2?|ttf|otf)$/i.test(value||'')?assetPrefix+value:'';
+  const asset=value=>imageOk(value)?assetPrefix+value+keySuffix:'';
+  const fontUrl=value=>/^clients\/fonts\/font-[a-z0-9-]{1,32}-[a-z0-9]{6,16}\.(?:woff2?|ttf|otf)$/i.test(value||'')?assetPrefix+value+keySuffix:'';
   const fontStacks={'Impact':'Impact, "Arial Narrow", Arial, sans-serif','Arial':'Arial, Helvetica, sans-serif','Arial Narrow':'"Arial Narrow", Arial, sans-serif','Georgia':'Georgia, serif','Trebuchet MS':'"Trebuchet MS", sans-serif','Verdana':'Verdana, sans-serif','Courier New':'"Courier New", monospace'};
   let scene=null,seq=-1,timeline=null,selected='base-bar',sponsorTimer=null,sponsorSwapTimer=null,sponsorResizeObserver=null;
   function clearSponsorRotation(){clearTimeout(sponsorTimer);clearTimeout(sponsorSwapTimer);sponsorTimer=null;sponsorSwapTimer=null;sponsorResizeObserver?.disconnect();sponsorResizeObserver=null;}
@@ -31,7 +32,7 @@
       case 'left-score':return String(s.leftScore??0);
       case 'right-score':return String(s.rightScore??0);
       case 'event-title':return s.stage||'';
-      case 'round':return `GAME ${s.mapNumber||s.roundNumber||1}`;
+      case 'round':return `${s.gameProfile?.gameLabel||'GAME'} ${s.mapNumber||s.roundNumber||1}`;
       case 'timer':return s.roundTime||'1:40';
       case 'series-info':return `BO${s.bestOf||3}`;
       case 'sponsor-text':return s.sponsorText||'';

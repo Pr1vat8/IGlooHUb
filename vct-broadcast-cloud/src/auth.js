@@ -19,6 +19,12 @@ function bytesToHex(bytes) {
   return Array.from(new Uint8Array(bytes)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+export function generateOverlayKey() {
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  return 'ig_' + bytesToHex(bytes);
+}
+
 async function hmacSign(payloadStr, secret) {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -85,17 +91,36 @@ export function clearSessionCookie() {
   return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
+function toPublicAccount(acc) {
+  if (!acc) return null;
+  return {
+    username: acc.username,
+    role: acc.role || 'operator',
+    displayName: acc.displayName || acc.username,
+    overlayKey: acc.overlayKey || ''
+  };
+}
+
 export function createAccountManager({ defaultUser = 'admin', defaultPass = '12345', secret = 'igloohub-cloud-secret-2026', loadAccounts, saveAccounts } = {}) {
   const accounts = new Map();
 
   async function ensureInitialized() {
     if (accounts.size > 0) return;
+    let dirty = false;
     if (typeof loadAccounts === 'function') {
       const saved = await loadAccounts();
       if (Array.isArray(saved)) {
         for (const acc of saved) {
           if (acc && acc.username && acc.passwordHash) {
-            accounts.set(acc.username.toLowerCase(), acc);
+            const normalized = {
+              username: String(acc.username),
+              role: acc.role === 'admin' ? 'admin' : 'operator',
+              displayName: String(acc.displayName || acc.username).slice(0, 48),
+              overlayKey: typeof acc.overlayKey === 'string' && acc.overlayKey.length >= 8 ? acc.overlayKey : generateOverlayKey(),
+              passwordHash: acc.passwordHash
+            };
+            if (!acc.overlayKey) dirty = true;
+            accounts.set(normalized.username.toLowerCase(), normalized);
           }
         }
       }
@@ -105,16 +130,35 @@ export function createAccountManager({ defaultUser = 'admin', defaultPass = '123
       accounts.set(adminKey, {
         username: String(defaultUser || 'admin'),
         role: 'admin',
+        displayName: 'IGlooHUb Admin',
+        overlayKey: generateOverlayKey(),
         passwordHash: await hashPassword(String(defaultPass || '12345'))
       });
-      await persistAccounts();
+      dirty = true;
     }
+    if (dirty) await persistAccounts();
   }
 
   async function persistAccounts() {
     if (typeof saveAccounts === 'function') {
       await saveAccounts(Array.from(accounts.values()));
     }
+  }
+
+  async function getAccount(username) {
+    await ensureInitialized();
+    const acc = accounts.get(String(username || '').trim().toLowerCase());
+    return toPublicAccount(acc);
+  }
+
+  async function findByOverlayKey(key) {
+    await ensureInitialized();
+    const clean = String(key || '').trim();
+    if (!clean) return null;
+    for (const acc of accounts.values()) {
+      if (acc.overlayKey === clean) return toPublicAccount(acc);
+    }
+    return null;
   }
 
   async function verifyCredentials(username, password) {
@@ -124,10 +168,10 @@ export function createAccountManager({ defaultUser = 'admin', defaultPass = '123
     if (!acc) return null;
     const hash = await hashPassword(String(password ?? ''));
     if (hash !== acc.passwordHash) return null;
-    return { username: acc.username, role: acc.role || 'admin' };
+    return toPublicAccount(acc);
   }
 
-  async function authenticateHeaders(headers = {}) {
+  async function authenticateHeaders(headers = {}, overlayKeyParam = '') {
     await ensureInitialized();
     const getHeader = (name) => {
       if (typeof headers.get === 'function') return headers.get(name) || headers.get(name.toLowerCase()) || '';
@@ -135,52 +179,94 @@ export function createAccountManager({ defaultUser = 'admin', defaultPass = '123
     };
     const cookies = parseCookies(getHeader('cookie'));
     if (cookies[COOKIE_NAME]) {
-      const user = await verifySessionToken(cookies[COOKIE_NAME], secret);
-      if (user && accounts.has(user.username.toLowerCase())) return user;
+      const tokenUser = await verifySessionToken(cookies[COOKIE_NAME], secret);
+      if (tokenUser) {
+        const acc = accounts.get(tokenUser.username.toLowerCase());
+        if (acc) return toPublicAccount(acc);
+      }
     }
     const authHeader = getHeader('authorization');
     if (authHeader.startsWith('Bearer ')) {
-      const user = await verifySessionToken(authHeader.slice(7).trim(), secret);
-      if (user && accounts.has(user.username.toLowerCase())) return user;
+      const tokenUser = await verifySessionToken(authHeader.slice(7).trim(), secret);
+      if (tokenUser) {
+        const acc = accounts.get(tokenUser.username.toLowerCase());
+        if (acc) return toPublicAccount(acc);
+      }
     }
     if (authHeader.startsWith('Basic ')) {
       try {
         const raw = fromBase64Url(authHeader.slice(6).trim());
         const sep = raw.indexOf(':');
         if (sep > 0) {
-          const u = raw.slice(0, sep);
-          const p = raw.slice(sep + 1);
-          return await verifyCredentials(u, p);
+          return await verifyCredentials(raw.slice(0, sep), raw.slice(sep + 1));
         }
       } catch (_) {}
+    }
+    const headerKey = getHeader('x-igloo-key') || overlayKeyParam;
+    if (headerKey) {
+      const byKey = await findByOverlayKey(headerKey);
+      if (byKey) return byKey;
     }
     return null;
   }
 
   async function listAccounts() {
     await ensureInitialized();
-    return Array.from(accounts.values()).map(a => ({ username: a.username, role: a.role || 'operator' }));
+    return Array.from(accounts.values()).map(toPublicAccount);
   }
 
-  async function upsertAccount({ username, password, role = 'operator' }) {
+  async function upsertAccount({ username, password, role = 'operator', displayName = '' }) {
     await ensureInitialized();
     const cleanUser = String(username || '').trim();
     if (!/^[a-zA-Z0-9_.-]{2,32}$/.test(cleanUser)) {
       throw new Error('Username must be 2–32 letters, numbers, _, ., or -.');
     }
+    const key = cleanUser.toLowerCase();
+    const existing = accounts.get(key);
     const cleanPass = String(password ?? '');
-    if (cleanPass.length < 3) {
+    if (!existing && cleanPass.length < 3) {
       throw new Error('Password must be at least 3 characters.');
     }
-    const key = cleanUser.toLowerCase();
+    if (cleanPass && cleanPass.length < 3) {
+      throw new Error('Password must be at least 3 characters.');
+    }
     const entry = {
-      username: cleanUser,
-      role: role === 'admin' ? 'admin' : 'operator',
-      passwordHash: await hashPassword(cleanPass)
+      username: existing ? existing.username : cleanUser,
+      role: key === String(defaultUser || 'admin').toLowerCase() ? 'admin' : (role === 'admin' ? 'admin' : 'operator'),
+      displayName: String(displayName || existing?.displayName || cleanUser).trim().slice(0, 48) || cleanUser,
+      overlayKey: existing?.overlayKey || generateOverlayKey(),
+      passwordHash: cleanPass ? await hashPassword(cleanPass) : existing.passwordHash
     };
     accounts.set(key, entry);
     await persistAccounts();
-    return { username: entry.username, role: entry.role };
+    return toPublicAccount(entry);
+  }
+
+  async function updateProfile(username, { displayName, password } = {}) {
+    await ensureInitialized();
+    const key = String(username || '').trim().toLowerCase();
+    const acc = accounts.get(key);
+    if (!acc) throw new Error('Account not found.');
+    if (displayName !== undefined) {
+      const cleanName = String(displayName).trim().slice(0, 48);
+      if (cleanName) acc.displayName = cleanName;
+    }
+    if (password !== undefined && String(password).length > 0) {
+      if (String(password).length < 3) throw new Error('Password must be at least 3 characters.');
+      acc.passwordHash = await hashPassword(String(password));
+    }
+    await persistAccounts();
+    return toPublicAccount(acc);
+  }
+
+  async function regenerateOverlayKey(username) {
+    await ensureInitialized();
+    const key = String(username || '').trim().toLowerCase();
+    const acc = accounts.get(key);
+    if (!acc) throw new Error('Account not found.');
+    acc.overlayKey = generateOverlayKey();
+    await persistAccounts();
+    return toPublicAccount(acc);
   }
 
   async function removeAccount(username) {
@@ -197,12 +283,16 @@ export function createAccountManager({ defaultUser = 'admin', defaultPass = '123
 
   return {
     ensureInitialized,
+    getAccount,
+    findByOverlayKey,
     verifyCredentials,
     authenticateHeaders,
     createToken: (user) => createSessionToken(user, secret),
     verifyToken: (token) => verifySessionToken(token, secret),
     listAccounts,
     upsertAccount,
+    updateProfile,
+    regenerateOverlayKey,
     removeAccount
   };
 }

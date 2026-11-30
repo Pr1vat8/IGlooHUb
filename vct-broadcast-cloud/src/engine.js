@@ -388,7 +388,8 @@ export function sceneFromDraft(draft, teams, teamSide = 'left', options = {}) {
     placements: clone(draft.placements[layout]),
     left: clone(a),
     right: clone(b),
-    teamSide: teamSide === 'right' ? 'right' : 'left'
+    teamSide: teamSide === 'right' ? 'right' : 'left',
+    ...(options.gameProfile ? { gameProfile: clone(options.gameProfile) } : {})
   };
   if (celebration) {
     scene.celebration = celebration;
@@ -556,11 +557,11 @@ export function normalizeScoreboardDraft(value, teams) {
   };
 }
 
-export function scoreboardSceneFromDraft(value, teams) {
+export function scoreboardSceneFromDraft(value, teams, gameProfile = null) {
   const left = teams.find(team => team.approved && team.id === value.leftId);
   const right = teams.find(team => team.approved && team.id === value.rightId);
   if (!left || !right || left.id === right.id) throw new Error('Choose two different approved teams for the scoreboard.');
-  return { ...clone(value), left: clone(left), right: clone(right) };
+  return { ...clone(value), left: clone(left), right: clone(right), ...(gameProfile ? { gameProfile: clone(gameProfile) } : {}) };
 }
 
 export function swapScoreboardSides(value, teams) {

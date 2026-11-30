@@ -1,20 +1,141 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Match Control · OBS Dock</title><link rel="stylesheet" href="dock.css"></head>
-<body><main>
-  <header><h1>Match Control</h1><span id="connection">Connecting…</span></header>
-  <section aria-labelledby="scoreTitle"><div class="heading"><h2 id="scoreTitle">Scoreboard</h2><span id="scoreAir" class="badge">OFF</span></div>
-    <div class="teams"><div class="team"><h3 id="leftTeam">Left team</h3><div class="stepper"><button type="button" data-field="leftScore" data-delta="-1" aria-label="Decrease left game score" disabled>−</button><output id="leftScore" aria-label="Left game score">0</output><button type="button" data-field="leftScore" data-delta="1" aria-label="Increase left game score" disabled>+</button></div><div class="series"><span>Games</span><button type="button" data-field="leftSeries" data-delta="-1" aria-label="Decrease left games won" disabled>−</button><output id="leftSeries">0</output><button type="button" data-field="leftSeries" data-delta="1" aria-label="Increase left games won" disabled>+</button></div></div>
-    <div class="team"><h3 id="rightTeam">Right team</h3><div class="stepper"><button type="button" data-field="rightScore" data-delta="-1" aria-label="Decrease right game score" disabled>−</button><output id="rightScore" aria-label="Right game score">0</output><button type="button" data-field="rightScore" data-delta="1" aria-label="Increase right game score" disabled>+</button></div><div class="series"><span>Games</span><button type="button" data-field="rightSeries" data-delta="-1" aria-label="Decrease right games won" disabled>−</button><output id="rightSeries">0</output><button type="button" data-field="rightSeries" data-delta="1" aria-label="Increase right games won" disabled>+</button></div></div></div>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>IGlooHUb · Game OBS Dock Controller</title>
+  <link rel="stylesheet" href="dock.css">
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <div class="dock-eyebrow" id="gameProfileBadge">GAME PROFILE</div>
+      <h1 id="dockTitle">Match Control</h1>
+    </div>
+    <span id="connection">Connecting…</span>
+  </header>
+
+  <section aria-labelledby="gameBarTitle">
+    <div class="heading">
+      <h2 id="gameBarTitle">Game &amp; Match Setup</h2>
+      <span id="pinnedBadge" class="badge">LIVE</span>
+    </div>
+    <div class="field-grid">
+      <label>Game profile
+        <select id="dockGameSelect"></select>
+      </label>
+      <label>Best of
+        <select id="dockBestOf">
+          <option value="1">BO1</option>
+          <option value="2">BO2</option>
+          <option value="3">BO3</option>
+          <option value="5">BO5</option>
+          <option value="7">BO7</option>
+        </select>
+      </label>
+    </div>
+    <div class="field-grid">
+      <label>Left team
+        <select id="dockLeftTeam"></select>
+      </label>
+      <label>Right team
+        <select id="dockRightTeam"></select>
+      </label>
+    </div>
+    <div class="field-grid">
+      <label>Current map / mode
+        <select id="dockMapSelect"></select>
+      </label>
+      <label>Current game #
+        <select id="dockGameNum">
+          <option value="1">Game 1</option>
+          <option value="2">Game 2</option>
+          <option value="3">Game 3</option>
+          <option value="4">Game 4</option>
+          <option value="5">Game 5</option>
+          <option value="6">Game 6</option>
+          <option value="7">Game 7</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <section aria-labelledby="scoreTitle">
+    <div class="heading">
+      <h2 id="scoreTitle">Scoreboard</h2>
+      <span id="scoreAir" class="badge">OFF</span>
+    </div>
+    <div class="teams">
+      <div class="team">
+        <h3 id="leftTeam">Left team</h3>
+        <div class="stepper">
+          <button type="button" data-field="leftScore" data-delta="-1" aria-label="Decrease left game score" disabled>−</button>
+          <output id="leftScore" aria-label="Left game score">0</output>
+          <button type="button" data-field="leftScore" data-delta="1" aria-label="Increase left game score" disabled>+</button>
+        </div>
+        <div class="series">
+          <span>Games</span>
+          <button type="button" data-field="leftSeries" data-delta="-1" aria-label="Decrease left games won" disabled>−</button>
+          <output id="leftSeries">0</output>
+          <button type="button" data-field="leftSeries" data-delta="1" aria-label="Increase left games won" disabled>+</button>
+        </div>
+      </div>
+      <div class="team">
+        <h3 id="rightTeam">Right team</h3>
+        <div class="stepper">
+          <button type="button" data-field="rightScore" data-delta="-1" aria-label="Decrease right game score" disabled>−</button>
+          <output id="rightScore" aria-label="Right game score">0</output>
+          <button type="button" data-field="rightScore" data-delta="1" aria-label="Increase right game score" disabled>+</button>
+        </div>
+        <div class="series">
+          <span>Games</span>
+          <button type="button" data-field="rightSeries" data-delta="-1" aria-label="Decrease right games won" disabled>−</button>
+          <output id="rightSeries">0</output>
+          <button type="button" data-field="rightSeries" data-delta="1" aria-label="Increase right games won" disabled>+</button>
+        </div>
+      </div>
+    </div>
     <button id="swapSides" type="button" class="wide" disabled>⇄ Swap Sides</button>
-    <div class="row"><button id="showScoreboard" type="button" class="primary" disabled>Show</button><button id="hideScoreboard" type="button" disabled>Hide</button></div>
+    <div class="row">
+      <button id="showScoreboard" type="button" class="primary" disabled>Show Live</button>
+      <button id="hideScoreboard" type="button" disabled>Hide</button>
+    </div>
   </section>
-  <section aria-labelledby="showcaseTitle"><div class="heading"><h2 id="showcaseTitle">Showcase</h2><span id="showcaseAir" class="badge">OFF</span></div>
-    <div class="row"><button id="showTeam1" type="button" class="primary" disabled>Team 1</button><button id="showTeam2" type="button" class="primary" disabled>Team 2</button></div>
-    <div class="row"><button id="dockRoundWin1" type="button" disabled>🏆 T1 Game Win</button><button id="dockRoundWin2" type="button" disabled>🏆 T2 Game Win</button></div>
-    <div class="row"><button id="dockSeriesWin1" type="button" disabled>👑 T1 Series Win</button><button id="dockSeriesWin2" type="button" disabled>👑 T2 Series Win</button></div>
+
+  <section aria-labelledby="showcaseTitle">
+    <div class="heading">
+      <h2 id="showcaseTitle">Showcase &amp; Victory</h2>
+      <span id="showcaseAir" class="badge">OFF</span>
+    </div>
+    <div class="row">
+      <button id="showTeam1" type="button" class="primary" disabled>Team 1</button>
+      <button id="showTeam2" type="button" class="primary" disabled>Team 2</button>
+    </div>
+    <div class="row">
+      <button id="dockRoundWin1" type="button" disabled>🏆 T1 Game Win</button>
+      <button id="dockRoundWin2" type="button" disabled>🏆 T2 Game Win</button>
+    </div>
+    <div class="row">
+      <button id="dockSeriesWin1" type="button" disabled>👑 T1 Series Win</button>
+      <button id="dockSeriesWin2" type="button" disabled>👑 T2 Series Win</button>
+    </div>
     <p id="showcaseTeams" class="muted">Loading teams…</p>
-    <div class="row three"><button id="fullRoster" type="button" disabled>Full Roster</button><button id="outro" type="button" disabled>Out</button><button id="hideShowcase" type="button" class="danger" disabled>Hide</button></div>
+    <div class="row three">
+      <button id="fullRoster" type="button" disabled>Full Roster</button>
+      <button id="outro" type="button" disabled>Out</button>
+      <button id="hideShowcase" type="button" class="danger" disabled>Hide</button>
+    </div>
   </section>
-  <p id="status" role="status" aria-live="polite">Uses the teams and designs in your full controllers.</p>
-  <footer><a href="scoreboard-control.html?standalone=true" target="_blank" rel="noopener">Scoreboard ↗</a><a href="control.html?standalone=true" target="_blank" rel="noopener">Showcase ↗</a><a href="victory-editor.html?standalone=true" target="_blank" rel="noopener">Victory Designer ↗</a></footer>
-</main><script src="/js/broadcast-client.js"></script><script src="dock.js"></script></body></html>
+
+  <p id="status" role="status" aria-live="polite">Ready for OBS Custom Browser Dock control.</p>
+  <footer>
+    <a href="/" target="_blank" rel="noopener">IGlooHUb ↗</a>
+    <a href="scoreboard-control.html?standalone=true" target="_blank" rel="noopener">Scoreboard ↗</a>
+    <a href="victory-editor.html?standalone=true" target="_blank" rel="noopener">Victory ↗</a>
+  </footer>
+</main>
+<script src="/js/broadcast-client.js"></script>
+<script src="dock.js"></script>
+</body>
+</html>

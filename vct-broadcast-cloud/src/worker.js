@@ -1,4 +1,4 @@
-import { createBroadcastEngine } from './engine.js';
+import { createTenantEngine } from './tenant-engine.js';
 import { createAccountManager, makeSessionCookie, clearSessionCookie } from './auth.js';
 
 const JSON_HEADERS = {
@@ -14,7 +14,6 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
 }
 
 function normalizeUrlPath(pathname) {
-  // Support legacy NodeCG paths seamlessly so existing OBS/vMix Browser Sources never break
   if (pathname.startsWith('/bundles/vct-team-showcase/')) {
     return pathname.replace('/bundles/vct-team-showcase/', '/');
   }
@@ -25,7 +24,7 @@ export class BroadcastHubDO {
   constructor(state, env) {
     this.state = state;
     this.env = env;
-    this.sockets = new Set();
+    this.sockets = new Map(); // ws -> { pinnedGameId: string }
     this.readyPromise = null;
 
     this.auth = createAccountManager({
@@ -36,9 +35,15 @@ export class BroadcastHubDO {
       saveAccounts: async (list) => { await this.state.storage.put('accounts', list); }
     });
 
-    this.engine = createBroadcastEngine({
-      loadState: async () => (await this.state.storage.get('broadcastState')) || null,
-      saveState: async (snapshot) => { await this.state.storage.put('broadcastState', snapshot); },
+    this.engine = createTenantEngine({
+      loadTenantState: async () => {
+        const tenant = await this.state.storage.get('tenantState');
+        if (tenant) return tenant;
+        return (await this.state.storage.get('broadcastState')) || null;
+      },
+      saveTenantState: async (snapshot) => {
+        await this.state.storage.put('tenantState', snapshot);
+      },
       putAsset: async (relPath, bytes, contentType) => {
         if (this.env?.ASSETS_BUCKET) {
           await this.env.ASSETS_BUCKET.put(relPath, bytes, {
@@ -60,11 +65,23 @@ export class BroadcastHubDO {
       }
     });
 
-    this.engine.subscribe((changedKeys, fullState) => {
-      const patch = {};
-      for (const k of changedKeys) patch[k] = fullState[k];
-      const msg = JSON.stringify({ type: 'replicants', data: patch });
-      for (const ws of this.sockets) {
+    this.engine.subscribe(({ gameId, changedKeys, state: decorated, switchedGlobal }) => {
+      for (const [ws, meta] of this.sockets.entries()) {
+        const targetGame = meta.pinnedGameId || this.engine.getActiveGameId();
+        if (meta.pinnedGameId) {
+          if (meta.pinnedGameId !== gameId) continue;
+        } else if (!switchedGlobal && gameId !== targetGame) {
+          continue;
+        }
+        const patch = {};
+        if (switchedGlobal && !meta.pinnedGameId) {
+          Object.assign(patch, decorated);
+        } else {
+          for (const k of changedKeys) {
+            if (k in decorated) patch[k] = decorated[k];
+          }
+        }
+        const msg = JSON.stringify({ type: switchedGlobal && !meta.pinnedGameId ? 'init' : 'replicants', data: patch });
         try { ws.send(msg); } catch (_) { this.sockets.delete(ws); }
       }
     });
@@ -84,40 +101,15 @@ export class BroadcastHubDO {
     await this.ensureReady();
     const url = new URL(request.url);
     const pathname = normalizeUrlPath(url.pathname);
+    const pinnedGameId = url.searchParams.get('game') || '';
 
-    // WebSocket upgrade for live Replicant sync
-    if (pathname === '/api/ws' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
-      const pair = new WebSocketPair();
-      const [client, server] = Object.values(pair);
-      server.accept();
-      this.sockets.add(server);
-      server.send(JSON.stringify({ type: 'init', data: this.engine.getState() }));
-
-      server.addEventListener('message', async (event) => {
-        try {
-          const msg = JSON.parse(event.data);
-          if (msg.type === 'ping') {
-            server.send(JSON.stringify({ type: 'pong' }));
-          }
-        } catch (_) {}
-      });
-      const cleanup = () => this.sockets.delete(server);
-      server.addEventListener('close', cleanup);
-      server.addEventListener('error', cleanup);
-      return new Response(null, { status: 101, webSocket: client });
-    }
-
-    // Authentication Endpoints
+    // Auth registry endpoints (routed to the global auth DO)
     if (pathname === '/api/auth/login' && request.method === 'POST') {
       const body = await request.json().catch(() => ({}));
       const user = await this.auth.verifyCredentials(body.username, body.password);
       if (!user) return jsonResponse({ ok: false, error: 'Invalid username or password.' }, 401);
       const token = await this.auth.createToken(user);
-      return jsonResponse(
-        { ok: true, user, token },
-        200,
-        { 'set-cookie': makeSessionCookie(token) }
-      );
+      return jsonResponse({ ok: true, user, token }, 200, { 'set-cookie': makeSessionCookie(token) });
     }
 
     if (pathname === '/api/auth/logout' && request.method === 'POST') {
@@ -125,8 +117,38 @@ export class BroadcastHubDO {
     }
 
     if (pathname === '/api/auth/me') {
-      const user = await this.auth.authenticateHeaders(request.headers);
+      const keyParam = url.searchParams.get('key') || '';
+      const user = await this.auth.authenticateHeaders(request.headers, keyParam);
       return jsonResponse({ authenticated: Boolean(user), user: user || null });
+    }
+
+    if (pathname === '/api/auth/resolve-key') {
+      const keyParam = url.searchParams.get('key') || '';
+      const user = await this.auth.findByOverlayKey(keyParam);
+      return jsonResponse({ found: Boolean(user), user: user || null });
+    }
+
+    if (pathname === '/api/auth/profile' && request.method === 'POST') {
+      const user = await this.auth.authenticateHeaders(request.headers);
+      if (!user) return jsonResponse({ error: 'Authentication required.' }, 401);
+      try {
+        const body = await request.json().catch(() => ({}));
+        const updated = await this.auth.updateProfile(user.username, body);
+        return jsonResponse({ ok: true, user: updated });
+      } catch (err) {
+        return jsonResponse({ error: err.message }, 400);
+      }
+    }
+
+    if (pathname === '/api/auth/regenerate-key' && request.method === 'POST') {
+      const user = await this.auth.authenticateHeaders(request.headers);
+      if (!user) return jsonResponse({ error: 'Authentication required.' }, 401);
+      try {
+        const updated = await this.auth.regenerateOverlayKey(user.username);
+        return jsonResponse({ ok: true, user: updated });
+      } catch (err) {
+        return jsonResponse({ error: err.message }, 400);
+      }
     }
 
     if (pathname === '/api/auth/accounts') {
@@ -155,37 +177,60 @@ export class BroadcastHubDO {
       }
     }
 
-    // Public read state (used by OBS/vMix Browser Sources & initial page load)
-    if (pathname === '/api/state' && request.method === 'GET') {
-      return jsonResponse({ ok: true, state: this.engine.getState() });
+    // Tenant Workspace WebSocket
+    if (pathname === '/api/ws' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+      this.sockets.set(server, { pinnedGameId });
+      const initial = await this.engine.getState(pinnedGameId);
+      server.send(JSON.stringify({ type: 'init', data: initial }));
+
+      server.addEventListener('message', (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === 'ping') server.send(JSON.stringify({ type: 'pong' }));
+        } catch (_) {}
+      });
+      const cleanup = () => this.sockets.delete(server);
+      server.addEventListener('close', cleanup);
+      server.addEventListener('error', cleanup);
+      return new Response(null, { status: 101, webSocket: client });
     }
 
-    // vMix Data Source JSON Feed (for vMix GT Title Designer live integration)
+    // Tenant State & vMix Data Source Feed
+    if (pathname === '/api/state' && request.method === 'GET') {
+      const st = await this.engine.getState(pinnedGameId);
+      return jsonResponse({ ok: true, state: st });
+    }
+
     if (pathname === '/api/vmix-data.json' && request.method === 'GET') {
-      const st = this.engine.getState();
+      const st = await this.engine.getState(pinnedGameId);
       const sb = st.scoreboardDraft || {};
       const left = st.teamLibrary.find(t => t.id === sb.leftId) || {};
       const right = st.teamLibrary.find(t => t.id === sb.rightId) || {};
+      const keyQ = url.searchParams.get('key') ? `?key=${encodeURIComponent(url.searchParams.get('key'))}` : '';
       return jsonResponse({
+        gameProfile: st.activeGameProfile?.name || 'Valorant',
+        masthead: st.activeGameProfile?.masthead || 'VALORANT MOBILE',
         stage: sb.stage,
         bestOf: `BO${sb.bestOf || 3}`,
-        gameNumber: `GAME ${sb.mapNumber || 1}`,
+        gameNumber: `${st.activeGameProfile?.gameLabel || 'GAME'} ${sb.mapNumber || 1}`,
         mapName: sb.mapName,
         gameTime: sb.roundTime,
         leftTeamName: left.name || '',
         leftTeamAbbr: left.abbreviation || '',
-        leftTeamLogo: left.logo ? `${url.origin}/asset-library/${left.logo}` : '',
+        leftTeamLogo: left.logo ? `${url.origin}/asset-library/${left.logo}${keyQ}` : '',
         leftGameScore: sb.leftScore ?? 0,
         leftSeriesScore: sb.leftSeries ?? 0,
         rightTeamName: right.name || '',
         rightTeamAbbr: right.abbreviation || '',
-        rightTeamLogo: right.logo ? `${url.origin}/asset-library/${right.logo}` : '',
+        rightTeamLogo: right.logo ? `${url.origin}/asset-library/${right.logo}${keyQ}` : '',
         rightGameScore: sb.rightScore ?? 0,
         rightSeriesScore: sb.rightSeries ?? 0
       });
     }
 
-    // Fallback DO asset retrieval if R2 is not bound
     if (pathname.startsWith('/api/do-asset/')) {
       const relPath = pathname.slice('/api/do-asset/'.length);
       const item = await this.state.storage.get(`asset:${relPath}`);
@@ -198,16 +243,11 @@ export class BroadcastHubDO {
       });
     }
 
-    // Authenticated RPC & Replicant mutation endpoints
+    // Tenant RPC & Replicant mutations (auth verified by top-level Worker router)
     if (pathname === '/api/rpc' && request.method === 'POST') {
       const body = await request.json().catch(() => ({}));
-      const readOnlyCommands = new Set(['listCustomFonts', 'getLayout', 'getVictoryLayout', 'scoreboardGetLayout', 'scoreboardGetTemplate']);
-      if (!readOnlyCommands.has(body.name)) {
-        const user = await this.auth.authenticateHeaders(request.headers);
-        if (!user) return jsonResponse({ error: 'Authentication required. Please sign in as admin.' }, 401);
-      }
       try {
-        const result = await this.engine.rpc(body.name, body.payload || {});
+        const result = await this.engine.rpc(body.name, body.payload || {}, pinnedGameId || body.gameId || '');
         return jsonResponse({ ok: true, result });
       } catch (err) {
         return jsonResponse({ ok: false, error: err.message || String(err) }, 400);
@@ -215,11 +255,9 @@ export class BroadcastHubDO {
     }
 
     if (pathname === '/api/replicant' && request.method === 'POST') {
-      const user = await this.auth.authenticateHeaders(request.headers);
-      if (!user) return jsonResponse({ error: 'Authentication required.' }, 401);
       try {
         const body = await request.json().catch(() => ({}));
-        const value = await this.engine.setReplicant(body.name, body.value);
+        const value = await this.engine.setReplicant(body.name, body.value, pinnedGameId || body.gameId || '');
         return jsonResponse({ ok: true, value });
       } catch (err) {
         return jsonResponse({ ok: false, error: err.message || String(err) }, 400);
@@ -230,21 +268,58 @@ export class BroadcastHubDO {
   }
 }
 
+async function resolveAuthUser(request, env, authStub) {
+  const url = new URL(request.url);
+  const authCheckUrl = new URL(request.url);
+  authCheckUrl.pathname = '/api/auth/me';
+  const res = await authStub.fetch(new Request(authCheckUrl.toString(), { headers: request.headers }));
+  const data = await res.json().catch(() => ({ authenticated: false, user: null }));
+  return data.authenticated ? data.user : null;
+}
+
+function getTenantStub(env, username) {
+  const clean = String(username || 'admin').trim().toLowerCase();
+  // Preserve existing 'global-broadcast-room' data seamlessly for primary 'admin' account
+  const roomName = clean === 'admin' ? 'global-broadcast-room' : `tenant:${clean}`;
+  return env.BROADCAST_HUB.get(env.BROADCAST_HUB.idFromName(roomName));
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const pathname = normalizeUrlPath(url.pathname);
-    const id = env.BROADCAST_HUB.idFromName('global-broadcast-room');
-    const stub = env.BROADCAST_HUB.get(id);
+    const authStub = env.BROADCAST_HUB.get(env.BROADCAST_HUB.idFromName('global-broadcast-room'));
 
-    // Route all /api/* requests to the BroadcastHub Durable Object
-    if (pathname.startsWith('/api/')) {
+    // Route all /api/auth/* directly to the global auth registry DO
+    if (pathname.startsWith('/api/auth/')) {
       const forwardUrl = new URL(request.url);
       forwardUrl.pathname = pathname;
-      return stub.fetch(new Request(forwardUrl.toString(), request));
+      return authStub.fetch(new Request(forwardUrl.toString(), request));
     }
 
-    // Serve uploaded assets from R2 (or fallback to DO storage / seed-assets)
+    // Resolve tenant user from session cookie, Bearer/Basic header, or ?key=<overlayKey>
+    const authUser = await resolveAuthUser(request, env, authStub);
+    const tenantUsername = authUser ? authUser.username : 'admin';
+    const tenantStub = getTenantStub(env, tenantUsername);
+
+    // Tenant API routes
+    if (pathname.startsWith('/api/')) {
+      if (pathname === '/api/rpc' && request.method === 'POST') {
+        const cloneReq = request.clone();
+        const body = await cloneReq.json().catch(() => ({}));
+        const readOnly = new Set(['listCustomFonts', 'getLayout', 'getVictoryLayout', 'scoreboardGetLayout', 'scoreboardGetTemplate', 'listGameProfiles']);
+        if (!readOnly.has(body.name) && !authUser) {
+          return jsonResponse({ ok: false, error: 'Authentication required. Please sign in or use a valid overlay key.' }, 401);
+        }
+      } else if (pathname === '/api/replicant' && request.method === 'POST' && !authUser) {
+        return jsonResponse({ ok: false, error: 'Authentication required.' }, 401);
+      }
+      const forwardUrl = new URL(request.url);
+      forwardUrl.pathname = pathname;
+      return tenantStub.fetch(new Request(forwardUrl.toString(), request));
+    }
+
+    // Serve uploaded assets from R2 / tenant DO / seed-assets
     if (pathname.startsWith('/asset-library/')) {
       const relPath = decodeURIComponent(pathname.slice('/asset-library/'.length));
       if (env.ASSETS_BUCKET) {
@@ -259,7 +334,7 @@ export default {
       } else {
         const doUrl = new URL(request.url);
         doUrl.pathname = `/api/do-asset/${relPath}`;
-        const doRes = await stub.fetch(new Request(doUrl.toString(), request));
+        const doRes = await tenantStub.fetch(new Request(doUrl.toString(), request));
         if (doRes.status === 200) return doRes;
       }
       if (env.ASSETS) {
@@ -269,17 +344,15 @@ export default {
       }
     }
 
-    // Protect /dashboard/* HTML routes behind login (while keeping /graphics/* public for OBS Browser Sources)
-    if (pathname.startsWith('/dashboard/') && pathname.endsWith('.html')) {
-      const authCheckUrl = new URL(request.url);
-      authCheckUrl.pathname = '/api/auth/me';
-      const authRes = await stub.fetch(new Request(authCheckUrl.toString(), { headers: request.headers }));
-      const authData = await authRes.json().catch(() => ({ authenticated: false }));
-      if (!authData.authenticated) {
-        const loginUrl = new URL('/login.html', request.url);
-        loginUrl.searchParams.set('next', pathname + url.search);
-        return Response.redirect(loginUrl.toString(), 302);
-      }
+    // Protect / and /dashboard/*.html behind auth (note: ?key=<overlayKey> authenticates OBS Docks cleanly!)
+    const isProtectedHtml =
+      pathname === '/' ||
+      pathname === '/index.html' ||
+      (pathname.startsWith('/dashboard/') && pathname.endsWith('.html'));
+    if (isProtectedHtml && !authUser) {
+      const loginUrl = new URL('/login.html', request.url);
+      loginUrl.searchParams.set('next', pathname + url.search);
+      return Response.redirect(loginUrl.toString(), 302);
     }
 
     if (env.ASSETS) {

@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBroadcastEngine, normalizeTeam, idOk } from './engine.js';
+import { normalizeTeam, idOk } from './engine.js';
+import { createTenantEngine } from './tenant-engine.js';
 import { createAccountManager, makeSessionCookie, clearSessionCookie } from './auth.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -11,7 +12,6 @@ const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const DATA_DIR = path.join(ROOT, 'data');
-const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 const LEGACY_DATA_DIR = path.resolve(ROOT, '..', 'nodecg', 'bundles', 'vct-team-showcase', 'data');
 
@@ -78,7 +78,6 @@ function listFontsFromDirs(dirs) {
   return Array.from(seen.values());
 }
 
-// RFC-6455 WebSocket Framing Helpers (zero external dependencies)
 function encodeWsFrame(text) {
   const payload = Buffer.from(text, 'utf8');
   const len = payload.length;
@@ -131,109 +130,130 @@ function decodeWsFrames(buffer, onMessage, onClose) {
       onClose();
       return buffer.subarray(offset);
     }
-    if (opcode === 0x01) {
-      onMessage(payload.toString('utf8'));
-    }
+    if (opcode === 0x01) onMessage(payload.toString('utf8'));
   }
   return buffer.subarray(offset);
 }
 
 export async function createIglooServer(options = {}) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const teamsDir = path.join(DATA_DIR, 'teams');
-  const legacyTeamsDir = path.join(LEGACY_DATA_DIR, 'teams');
+  const dataRoot = options.dataDir || DATA_DIR;
+  const accountsFile = path.join(dataRoot, 'accounts.json');
+  fs.mkdirSync(dataRoot, { recursive: true });
 
   const auth = createAccountManager({
     defaultUser: options.adminUser || process.env.ADMIN_USER || 'admin',
     defaultPass: options.adminPass || process.env.ADMIN_PASSWORD || '12345',
     secret: options.authSecret || process.env.AUTH_SECRET || 'igloohub-cloud-secret-2026',
-    loadAccounts: async () => readJsonSafe(ACCOUNTS_FILE, []),
-    saveAccounts: async (list) => atomicWriteJson(ACCOUNTS_FILE, list)
+    loadAccounts: async () => readJsonSafe(accountsFile, []),
+    saveAccounts: async (list) => atomicWriteJson(accountsFile, list)
   });
-
-  const engine = createBroadcastEngine({
-    loadState: async () => {
-      const saved = readJsonSafe(STATE_FILE, null);
-      const diskTeams = readTeamsFromDir(teamsDir);
-      const legacyTeams = readTeamsFromDir(legacyTeamsDir);
-      const mergedTeamsMap = new Map();
-      for (const t of legacyTeams) mergedTeamsMap.set(t.id, t);
-      for (const t of diskTeams) mergedTeamsMap.set(t.id, t);
-      if (saved?.teamLibrary) {
-        for (const t of saved.teamLibrary) {
-          if (t?.id && !mergedTeamsMap.has(t.id)) mergedTeamsMap.set(t.id, normalizeTeam(t, t.id));
-        }
-      }
-      const teamLibrary = Array.from(mergedTeamsMap.values());
-      const customFonts = listFontsFromDirs([
-        path.join(DATA_DIR, 'clients', 'fonts'),
-        path.join(LEGACY_DATA_DIR, 'clients', 'fonts')
-      ]);
-      return {
-        ...(saved || {}),
-        ...(teamLibrary.length ? { teamLibrary } : {}),
-        ...(customFonts.length ? { customFonts } : {})
-      };
-    },
-    saveState: async (snapshot) => {
-      atomicWriteJson(STATE_FILE, snapshot);
-    },
-    reloadTeamsFromDisk: async () => {
-      const diskTeams = readTeamsFromDir(teamsDir);
-      const legacyTeams = readTeamsFromDir(legacyTeamsDir);
-      const merged = new Map();
-      for (const t of legacyTeams) merged.set(t.id, t);
-      for (const t of diskTeams) merged.set(t.id, t);
-      return Array.from(merged.values());
-    },
-    saveTeamToDisk: async (team) => {
-      const file = path.join(teamsDir, team.id, 'team.json');
-      atomicWriteJson(file, team);
-    },
-    putAsset: async (relPath, bytes) => {
-      const dest = path.join(DATA_DIR, ...relPath.split('/'));
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, Buffer.from(bytes));
-    },
-    deleteAssetPrefix: async (prefix, keepRelPath) => {
-      const dirRel = path.posix.dirname(prefix);
-      const filePrefix = path.posix.basename(prefix);
-      const keepBase = path.posix.basename(keepRelPath);
-      const targetDir = path.join(DATA_DIR, ...dirRel.split('/'));
-      if (!fs.existsSync(targetDir)) return;
-      for (const ent of fs.readdirSync(targetDir, { withFileTypes: true })) {
-        if (ent.isFile() && ent.name.startsWith(filePrefix) && ent.name !== keepBase) {
-          try { fs.unlinkSync(path.join(targetDir, ent.name)); } catch (_) {}
-        }
-      }
-    },
-    listFonts: async () => listFontsFromDirs([
-      path.join(DATA_DIR, 'clients', 'fonts'),
-      path.join(LEGACY_DATA_DIR, 'clients', 'fonts')
-    ])
-  });
-
   await auth.ensureInitialized();
-  await engine.init();
 
-  const sockets = new Set();
-  engine.subscribe((changedKeys, fullState) => {
-    const patch = {};
-    for (const k of changedKeys) patch[k] = fullState[k];
-    const frame = encodeWsFrame(JSON.stringify({ type: 'replicants', data: patch }));
-    for (const sock of sockets) {
-      try { sock.write(frame); } catch (_) { sockets.delete(sock); }
-    }
-  });
+  const tenantEngines = new Map(); // tenantKey -> { engine, sockets: Map<sock, { pinnedGameId }>, dir }
+
+  async function getTenant(username) {
+    const key = String(username || 'admin').trim().toLowerCase();
+    if (tenantEngines.has(key)) return tenantEngines.get(key);
+
+    const tenantDir = key === 'admin' ? dataRoot : path.join(dataRoot, 'tenants', key);
+    const stateFile = path.join(tenantDir, 'state.json');
+    const teamsDir = path.join(tenantDir, 'teams');
+    const legacyTeamsDir = path.join(LEGACY_DATA_DIR, 'teams');
+    fs.mkdirSync(tenantDir, { recursive: true });
+
+    const sockets = new Map();
+    const engine = createTenantEngine({
+      loadTenantState: async () => {
+        const saved = readJsonSafe(stateFile, null);
+        if (saved && saved.games) return saved;
+        const merged = saved ? { ...saved } : {};
+        if (key === 'admin' && !options.isolatedSeed) {
+          const diskTeams = readTeamsFromDir(teamsDir);
+          const legacyTeams = readTeamsFromDir(legacyTeamsDir);
+          const map = new Map();
+          for (const t of legacyTeams) map.set(t.id, t);
+          for (const t of diskTeams) map.set(t.id, t);
+          if (merged.teamLibrary) {
+            for (const t of merged.teamLibrary) if (t?.id && !map.has(t.id)) map.set(t.id, normalizeTeam(t, t.id));
+          }
+          if (map.size) merged.teamLibrary = Array.from(map.values());
+          const fonts = listFontsFromDirs([path.join(tenantDir, 'clients', 'fonts'), path.join(LEGACY_DATA_DIR, 'clients', 'fonts')]);
+          if (fonts.length) merged.customFonts = fonts;
+        }
+        return Object.keys(merged).length ? merged : null;
+      },
+      saveTenantState: async (snapshot) => {
+        atomicWriteJson(stateFile, snapshot);
+      },
+      reloadTeamsFromDisk: key === 'admin' && !options.isolatedSeed ? async () => {
+        const map = new Map();
+        for (const t of readTeamsFromDir(legacyTeamsDir)) map.set(t.id, t);
+        for (const t of readTeamsFromDir(teamsDir)) map.set(t.id, t);
+        return Array.from(map.values());
+      } : undefined,
+      saveTeamToDisk: async (team) => {
+        atomicWriteJson(path.join(teamsDir, team.id, 'team.json'), team);
+      },
+      putAsset: async (relPath, bytes) => {
+        const dest = path.join(tenantDir, ...relPath.split('/'));
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, Buffer.from(bytes));
+      },
+      deleteAssetPrefix: async (prefix, keepRelPath) => {
+        const dirRel = path.posix.dirname(prefix);
+        const filePrefix = path.posix.basename(prefix);
+        const keepBase = path.posix.basename(keepRelPath);
+        const targetDir = path.join(tenantDir, ...dirRel.split('/'));
+        if (!fs.existsSync(targetDir)) return;
+        for (const ent of fs.readdirSync(targetDir, { withFileTypes: true })) {
+          if (ent.isFile() && ent.name.startsWith(filePrefix) && ent.name !== keepBase) {
+            try { fs.unlinkSync(path.join(targetDir, ent.name)); } catch (_) {}
+          }
+        }
+      },
+      listFonts: async () => listFontsFromDirs([
+        path.join(tenantDir, 'clients', 'fonts'),
+        ...(key === 'admin' ? [path.join(LEGACY_DATA_DIR, 'clients', 'fonts')] : [])
+      ])
+    });
+
+    await engine.init();
+    engine.subscribe(({ gameId, changedKeys, state: decorated, switchedGlobal }) => {
+      for (const [sock, meta] of sockets.entries()) {
+        const targetGame = meta.pinnedGameId || engine.getActiveGameId();
+        if (meta.pinnedGameId) {
+          if (meta.pinnedGameId !== gameId) continue;
+        } else if (!switchedGlobal && gameId !== targetGame) {
+          continue;
+        }
+        const patch = {};
+        if (switchedGlobal && !meta.pinnedGameId) {
+          Object.assign(patch, decorated);
+        } else {
+          for (const k of changedKeys) if (k in decorated) patch[k] = decorated[k];
+        }
+        const frame = encodeWsFrame(JSON.stringify({
+          type: switchedGlobal && !meta.pinnedGameId ? 'init' : 'replicants',
+          data: patch
+        }));
+        try { sock.write(frame); } catch (_) { sockets.delete(sock); }
+      }
+    });
+
+    const entry = { engine, sockets, dir: tenantDir };
+    tenantEngines.set(key, entry);
+    return entry;
+  }
+
+  await getTenant('admin');
 
   function sendJson(res, status, data, extraHeaders = {}) {
-    const body = JSON.stringify(data);
     res.writeHead(status, {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       ...extraHeaders
     });
-    res.end(body);
+    res.end(JSON.stringify(data));
   }
 
   function readBody(req, maxBytes = 2500000) {
@@ -268,18 +288,16 @@ export async function createIglooServer(options = {}) {
     return rawPathname;
   }
 
-  function resolveAssetFile(relPath) {
+  function resolveAssetFile(tenantDir, relPath) {
     if (!relPath || relPath.includes('..') || relPath.includes('\\')) return null;
     const cleanRel = relPath.replace(/^\/+/, '');
     const candidates = [
-      path.join(DATA_DIR, ...cleanRel.split('/')),
+      path.join(tenantDir, ...cleanRel.split('/')),
       path.join(LEGACY_DATA_DIR, ...cleanRel.split('/')),
       path.join(PUBLIC_DIR, 'seed-assets', ...cleanRel.split('/'))
     ];
     for (const candidate of candidates) {
-      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-        return candidate;
-      }
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
     }
     return null;
   }
@@ -289,8 +307,10 @@ export async function createIglooServer(options = {}) {
       const host = req.headers.host || 'localhost:9090';
       const url = new URL(req.url || '/', `http://${host}`);
       const pathname = normalizePathname(url.pathname);
+      const keyParam = url.searchParams.get('key') || '';
+      const pinnedGameId = url.searchParams.get('game') || '';
 
-      // Auth Endpoints
+      // Auth & Profile Endpoints
       if (pathname === '/api/auth/login' && req.method === 'POST') {
         const body = await readBody(req);
         const user = await auth.verifyCredentials(body.username, body.password);
@@ -304,16 +324,37 @@ export async function createIglooServer(options = {}) {
       }
 
       if (pathname === '/api/auth/me') {
-        const user = await auth.authenticateHeaders(req.headers);
+        const user = await auth.authenticateHeaders(req.headers, keyParam);
         return sendJson(res, 200, { authenticated: Boolean(user), user: user || null });
       }
 
-      if (pathname === '/api/auth/accounts') {
-        const user = await auth.authenticateHeaders(req.headers);
-        if (!user || user.role !== 'admin') return sendJson(res, 403, { error: 'Admin login required.' });
-        if (req.method === 'GET') {
-          return sendJson(res, 200, { accounts: await auth.listAccounts() });
+      if (pathname === '/api/auth/profile' && req.method === 'POST') {
+        const user = await auth.authenticateHeaders(req.headers, keyParam);
+        if (!user) return sendJson(res, 401, { error: 'Authentication required.' });
+        try {
+          const body = await readBody(req);
+          const updated = await auth.updateProfile(user.username, body);
+          return sendJson(res, 200, { ok: true, user: updated });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
         }
+      }
+
+      if (pathname === '/api/auth/regenerate-key' && req.method === 'POST') {
+        const user = await auth.authenticateHeaders(req.headers, keyParam);
+        if (!user) return sendJson(res, 401, { error: 'Authentication required.' });
+        try {
+          const updated = await auth.regenerateOverlayKey(user.username);
+          return sendJson(res, 200, { ok: true, user: updated });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      if (pathname === '/api/auth/accounts') {
+        const user = await auth.authenticateHeaders(req.headers, keyParam);
+        if (!user || user.role !== 'admin') return sendJson(res, 403, { error: 'Admin login required.' });
+        if (req.method === 'GET') return sendJson(res, 200, { accounts: await auth.listAccounts() });
         if (req.method === 'POST') {
           try {
             const body = await readBody(req);
@@ -334,30 +375,38 @@ export async function createIglooServer(options = {}) {
         }
       }
 
-      // Public State & vMix Data Source Feed
+      // Resolve tenant workspace
+      const authUser = await auth.authenticateHeaders(req.headers, keyParam);
+      const tenant = await getTenant(authUser ? authUser.username : 'admin');
+
+      // State & vMix Feed
       if (pathname === '/api/state' && req.method === 'GET') {
-        return sendJson(res, 200, { ok: true, state: engine.getState() });
+        const st = await tenant.engine.getState(pinnedGameId);
+        return sendJson(res, 200, { ok: true, state: st });
       }
 
       if (pathname === '/api/vmix-data.json' && req.method === 'GET') {
-        const st = engine.getState();
+        const st = await tenant.engine.getState(pinnedGameId);
         const sb = st.scoreboardDraft || {};
         const left = st.teamLibrary.find(t => t.id === sb.leftId) || {};
         const right = st.teamLibrary.find(t => t.id === sb.rightId) || {};
+        const keyQ = keyParam ? `?key=${encodeURIComponent(keyParam)}` : '';
         return sendJson(res, 200, {
+          gameProfile: st.activeGameProfile?.name || 'Valorant',
+          masthead: st.activeGameProfile?.masthead || 'VALORANT MOBILE',
           stage: sb.stage,
           bestOf: `BO${sb.bestOf || 3}`,
-          gameNumber: `GAME ${sb.mapNumber || 1}`,
+          gameNumber: `${st.activeGameProfile?.gameLabel || 'GAME'} ${sb.mapNumber || 1}`,
           mapName: sb.mapName,
           gameTime: sb.roundTime,
           leftTeamName: left.name || '',
           leftTeamAbbr: left.abbreviation || '',
-          leftTeamLogo: left.logo ? `http://${host}/asset-library/${left.logo}` : '',
+          leftTeamLogo: left.logo ? `http://${host}/asset-library/${left.logo}${keyQ}` : '',
           leftGameScore: sb.leftScore ?? 0,
           leftSeriesScore: sb.leftSeries ?? 0,
           rightTeamName: right.name || '',
           rightTeamAbbr: right.abbreviation || '',
-          rightTeamLogo: right.logo ? `http://${host}/asset-library/${right.logo}` : '',
+          rightTeamLogo: right.logo ? `http://${host}/asset-library/${right.logo}${keyQ}` : '',
           rightGameScore: sb.rightScore ?? 0,
           rightSeriesScore: sb.rightSeries ?? 0
         });
@@ -366,13 +415,12 @@ export async function createIglooServer(options = {}) {
       // RPC & Replicant mutations
       if (pathname === '/api/rpc' && req.method === 'POST') {
         const body = await readBody(req);
-        const readOnlyCommands = new Set(['listCustomFonts', 'getLayout', 'getVictoryLayout', 'scoreboardGetLayout', 'scoreboardGetTemplate']);
-        if (!readOnlyCommands.has(body.name)) {
-          const user = await auth.authenticateHeaders(req.headers);
-          if (!user) return sendJson(res, 401, { ok: false, error: 'Authentication required. Please sign in.' });
+        const readOnly = new Set(['listCustomFonts', 'getLayout', 'getVictoryLayout', 'scoreboardGetLayout', 'scoreboardGetTemplate', 'listGameProfiles']);
+        if (!readOnly.has(body.name) && !authUser) {
+          return sendJson(res, 401, { ok: false, error: 'Authentication required. Please sign in.' });
         }
         try {
-          const result = await engine.rpc(body.name, body.payload || {});
+          const result = await tenant.engine.rpc(body.name, body.payload || {}, pinnedGameId || body.gameId || '');
           return sendJson(res, 200, { ok: true, result });
         } catch (err) {
           return sendJson(res, 400, { ok: false, error: err.message || String(err) });
@@ -380,11 +428,10 @@ export async function createIglooServer(options = {}) {
       }
 
       if (pathname === '/api/replicant' && req.method === 'POST') {
-        const user = await auth.authenticateHeaders(req.headers);
-        if (!user) return sendJson(res, 401, { ok: false, error: 'Authentication required.' });
+        if (!authUser) return sendJson(res, 401, { ok: false, error: 'Authentication required.' });
         try {
           const body = await readBody(req);
-          const value = await engine.setReplicant(body.name, body.value);
+          const value = await tenant.engine.setReplicant(body.name, body.value, pinnedGameId || body.gameId || '');
           return sendJson(res, 200, { ok: true, value });
         } catch (err) {
           return sendJson(res, 400, { ok: false, error: err.message || String(err) });
@@ -394,7 +441,7 @@ export async function createIglooServer(options = {}) {
       // Asset Library
       if (pathname.startsWith('/asset-library/')) {
         const rel = decodeURIComponent(pathname.slice('/asset-library/'.length));
-        const filePath = resolveAssetFile(rel);
+        const filePath = resolveAssetFile(tenant.dir, rel);
         if (!filePath) {
           res.writeHead(404);
           res.end('Asset not found');
@@ -409,19 +456,16 @@ export async function createIglooServer(options = {}) {
         return;
       }
 
-      // Protect dashboard & root hub HTML pages with login (keeping /graphics/* and /login.html public)
+      // Protect dashboard & hub HTML pages (note: valid ?key=<overlayKey> authenticates OBS Docks cleanly!)
       const isProtectedHtml =
         pathname === '/' ||
         pathname === '/index.html' ||
         (pathname.startsWith('/dashboard/') && pathname.endsWith('.html'));
-      if (isProtectedHtml) {
-        const user = await auth.authenticateHeaders(req.headers);
-        if (!user) {
-          const nextParam = encodeURIComponent(pathname + url.search);
-          res.writeHead(302, { location: `/login.html?next=${nextParam}` });
-          res.end();
-          return;
-        }
+      if (isProtectedHtml && !authUser) {
+        const nextParam = encodeURIComponent(pathname + url.search);
+        res.writeHead(302, { location: `/login.html?next=${nextParam}` });
+        res.end();
+        return;
       }
 
       // Static files from public/
@@ -449,53 +493,61 @@ export async function createIglooServer(options = {}) {
     }
   });
 
-  server.on('upgrade', (req, socket) => {
-    const host = req.headers.host || 'localhost:9090';
-    const url = new URL(req.url || '/', `http://${host}`);
-    const pathname = normalizePathname(url.pathname);
-    const key = req.headers['sec-websocket-key'];
-    if (pathname !== '/api/ws' || !key) {
-      socket.destroy();
-      return;
-    }
-    const accept = crypto
-      .createHash('sha1')
-      .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
-      .digest('base64');
-    socket.write(
-      'HTTP/1.1 101 Switching Protocols\r\n' +
-      'Upgrade: websocket\r\n' +
-      'Connection: Upgrade\r\n' +
-      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
-    );
-    sockets.add(socket);
-    socket.write(encodeWsFrame(JSON.stringify({ type: 'init', data: engine.getState() })));
+  server.on('upgrade', async (req, socket) => {
+    try {
+      const host = req.headers.host || 'localhost:9090';
+      const url = new URL(req.url || '/', `http://${host}`);
+      const pathname = normalizePathname(url.pathname);
+      const key = req.headers['sec-websocket-key'];
+      if (pathname !== '/api/ws' || !key) {
+        socket.destroy();
+        return;
+      }
+      const keyParam = url.searchParams.get('key') || '';
+      const pinnedGameId = url.searchParams.get('game') || '';
+      const authUser = await auth.authenticateHeaders(req.headers, keyParam);
+      const tenant = await getTenant(authUser ? authUser.username : 'admin');
 
-    let buffer = Buffer.alloc(0);
-    socket.on('data', (chunk) => {
-      buffer = Buffer.concat([buffer, chunk]);
-      buffer = decodeWsFrames(
-        buffer,
-        (msgText) => {
-          try {
-            const msg = JSON.parse(msgText);
-            if (msg.type === 'ping') {
-              socket.write(encodeWsFrame(JSON.stringify({ type: 'pong' })));
-            }
-          } catch (_) {}
-        },
-        () => {
-          sockets.delete(socket);
-          socket.end();
-        }
+      const accept = crypto
+        .createHash('sha1')
+        .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+        .digest('base64');
+      socket.write(
+        'HTTP/1.1 101 Switching Protocols\r\n' +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
       );
-    });
-    const cleanup = () => sockets.delete(socket);
-    socket.on('close', cleanup);
-    socket.on('error', cleanup);
+      tenant.sockets.set(socket, { pinnedGameId });
+      const initial = await tenant.engine.getState(pinnedGameId);
+      socket.write(encodeWsFrame(JSON.stringify({ type: 'init', data: initial })));
+
+      let buffer = Buffer.alloc(0);
+      socket.on('data', (chunk) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        buffer = decodeWsFrames(
+          buffer,
+          (msgText) => {
+            try {
+              const msg = JSON.parse(msgText);
+              if (msg.type === 'ping') socket.write(encodeWsFrame(JSON.stringify({ type: 'pong' })));
+            } catch (_) {}
+          },
+          () => {
+            tenant.sockets.delete(socket);
+            socket.end();
+          }
+        );
+      });
+      const cleanup = () => tenant.sockets.delete(socket);
+      socket.on('close', cleanup);
+      socket.on('error', cleanup);
+    } catch (_) {
+      socket.destroy();
+    }
   });
 
-  return { server, engine, auth };
+  return { server, auth, getTenant };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {

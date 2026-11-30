@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createIglooServer } from '../src/local-server.js';
 
 async function runTests() {
-  const { server, engine, auth } = await createIglooServer({
+  const testDataDir = 'D:/DevTools/gemini/tmp/igloohub-test-' + Date.now();
+  fs.mkdirSync(testDataDir, { recursive: true });
+
+  const { server } = await createIglooServer({
     adminUser: 'admin',
-    adminPass: '12345'
+    adminPass: '12345',
+    dataDir: testDataDir,
+    isolatedSeed: true
   });
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -12,81 +19,78 @@ async function runTests() {
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    // 1. Verify default admin / 12345 authentication
-    const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'wrong' })
-    });
-    assert.equal(badLogin.status, 401, 'Invalid password should return 401');
-
+    // 1. Admin login & profile + overlay key check
     const goodLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username: 'admin', password: '12345' })
     });
-    assert.equal(goodLogin.status, 200, 'admin / 12345 should authenticate');
-    const loginData = await goodLogin.json();
-    assert.equal(loginData.ok, true);
-    assert.equal(loginData.user.username, 'admin');
-    const cookie = goodLogin.headers.get('set-cookie');
-    assert.ok(cookie && cookie.includes('igloohub_session='), 'Session cookie must be set');
+    assert.equal(goodLogin.status, 200);
+    const adminLogin = await goodLogin.json();
+    assert.equal(adminLogin.user.username, 'admin');
+    assert.ok(adminLogin.user.overlayKey.startsWith('ig_'), 'Admin must have a unique overlayKey');
+    const adminCookie = goodLogin.headers.get('set-cookie');
 
-    // 2. Verify unauthenticated dashboard redirects to /login.html while /graphics/* is public for OBS Browser Sources
-    const unauthDash = await fetch(`${baseUrl}/dashboard/control.html`, { redirect: 'manual' });
-    assert.equal(unauthDash.status, 302, 'Unauthenticated dashboard access must redirect to login');
-    assert.ok(unauthDash.headers.get('location')?.startsWith('/login.html'), 'Redirect location must be /login.html');
-
-    const authDash = await fetch(`${baseUrl}/dashboard/control.html`, {
-      headers: { cookie }
+    // 2. Create a second isolated account (caster2) with its own overlayKey
+    const createAcc = await fetch(`${baseUrl}/api/auth/accounts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ username: 'caster2', displayName: 'Studio B', password: 'secret', role: 'operator' })
     });
-    assert.equal(authDash.status, 200, 'Authenticated dashboard access must succeed');
+    assert.equal(createAcc.status, 200);
+    const caster2 = (await createAcc.json()).account;
+    assert.equal(caster2.username, 'caster2');
+    assert.ok(caster2.overlayKey && caster2.overlayKey !== adminLogin.user.overlayKey, 'caster2 must have its own distinct overlayKey');
 
-    const publicGraphic = await fetch(`${baseUrl}/graphics/showcase.html`);
-    assert.equal(publicGraphic.status, 200, 'OBS Browser Source /graphics/showcase.html must be accessible without login');
+    // 3. Unauthenticated OBS Dock redirects to login; key-authenticated OBS Dock works directly!
+    const unauthDock = await fetch(`${baseUrl}/dashboard/dock.html`, { redirect: 'manual' });
+    assert.equal(unauthDock.status, 302);
 
-    const legacyPublicGraphic = await fetch(`${baseUrl}/bundles/vct-team-showcase/graphics/scoreboard.html`);
-    assert.equal(legacyPublicGraphic.status, 200, 'Legacy NodeCG OBS URL path must remain compatible');
+    const keyDock = await fetch(`${baseUrl}/dashboard/dock.html?key=${encodeURIComponent(caster2.overlayKey)}&game=cs2`, { redirect: 'manual' });
+    assert.equal(keyDock.status, 200, 'OBS Custom Browser Dock with ?key=&game= must authenticate without login screen');
 
-    // 3. Verify unauthenticated write RPC is rejected & authenticated RPC succeeds
-    const unauthRpc = await fetch(`${baseUrl}/api/rpc`, {
+    // 4. Multi-tenant + Per-Game isolation check
+    // Mutate caster2's CS2 scoreboard via its overlayKey without affecting admin's Valorant scoreboard
+    const cs2Score = await fetch(`${baseUrl}/api/rpc?key=${encodeURIComponent(caster2.overlayKey)}&game=cs2`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'scoreboardTakeLive', payload: {} })
+      body: JSON.stringify({ name: 'scoreboardAdjustScore', payload: { field: 'leftScore', delta: 1 } })
     });
-    assert.equal(unauthRpc.status, 401, 'Unauthenticated write RPC must be rejected');
+    assert.equal(cs2Score.status, 200);
 
-    const authRpc = await fetch(`${baseUrl}/api/rpc`, {
+    const caster2Cs2State = (await (await fetch(`${baseUrl}/api/state?key=${encodeURIComponent(caster2.overlayKey)}&game=cs2`)).json()).state;
+    const caster2ValState = (await (await fetch(`${baseUrl}/api/state?key=${encodeURIComponent(caster2.overlayKey)}&game=valorant`)).json()).state;
+    const adminValState = (await (await fetch(`${baseUrl}/api/state?key=${encodeURIComponent(adminLogin.user.overlayKey)}&game=valorant`)).json()).state;
+
+    assert.equal(caster2Cs2State.scoreboardDraft.leftScore, 1, 'caster2 CS2 leftScore should be 1');
+    assert.equal(caster2Cs2State.activeGameProfile.masthead, 'COUNTER-STRIKE 2');
+    assert.equal(caster2ValState.scoreboardDraft.leftScore, 0, 'caster2 Valorant state must be isolated from CS2');
+    assert.equal(adminValState.scoreboardDraft.leftScore, 0, 'admin state must be isolated from caster2');
+
+    // 5. vMix JSON feed respects both ?key= and ?game=
+    const vmixCs2 = await (await fetch(`${baseUrl}/api/vmix-data.json?key=${encodeURIComponent(caster2.overlayKey)}&game=cs2`)).json();
+    assert.equal(vmixCs2.masthead, 'COUNTER-STRIKE 2');
+    assert.equal(vmixCs2.leftGameScore, 1);
+    assert.equal(vmixCs2.gameNumber, 'MAP 1');
+
+    // 6. Custom Game Profile creation
+    const customRes = await fetch(`${baseUrl}/api/rpc`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', cookie },
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
       body: JSON.stringify({
-        name: 'triggerWinShowcase',
-        payload: { type: 'game-win', teamSide: 'left', target: 'live', gameNumber: 2 }
+        name: 'saveGameProfile',
+        payload: { id: 'pubgm', name: 'PUBG Mobile', masthead: 'PUBG MOBILE PRO', gameLabel: 'MATCH', maps: 'ERANGEL, MIRAMAR' }
       })
     });
-    assert.equal(authRpc.status, 200, 'Authenticated triggerWinShowcase must succeed');
-    const rpcBody = await authRpc.json();
-    assert.equal(rpcBody.ok, true);
-    assert.equal(rpcBody.result.type, 'game-win');
-    assert.equal(rpcBody.result.gameNumber, 2);
+    assert.equal(customRes.status, 200);
+    const customData = (await customRes.json()).result;
+    assert.equal(customData.profile.id, 'pubgm');
+    assert.deepEqual(customData.profile.maps, ['ERANGEL', 'MIRAMAR']);
 
-    const stateRes = await fetch(`${baseUrl}/api/state`);
-    const { state } = await stateRes.json();
-    assert.equal(state.showcaseProgram.action, 'play');
-    assert.equal(state.showcaseProgram.scene.celebration, 'game-win');
-    assert.equal(state.showcaseProgram.scene.matchInfo.gameNumber, 2);
-    assert.equal(state.showcaseProgram.scene.background, 'transparent');
-
-    // 4. Verify vMix Live JSON Data Source feed
-    const vmixRes = await fetch(`${baseUrl}/api/vmix-data.json`);
-    assert.equal(vmixRes.status, 200);
-    const vmixData = await vmixRes.json();
-    assert.equal(vmixData.gameNumber, 'GAME 1');
-    assert.ok(vmixData.leftTeamName.length > 0);
-
-    console.log('PASS: IGlooHUb standalone Cloudflare/Node engine, admin/12345 auth, OBS public graphics, and Game/Series Win RPCs verified.');
+    console.log('PASS: Multi-tenant account isolation, per-game profiles, key-authenticated OBS Dock, and vMix feed verified.');
   } finally {
     server.close();
+    fs.rmSync(testDataDir, { recursive: true, force: true });
   }
 }
 

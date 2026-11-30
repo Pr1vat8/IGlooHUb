@@ -2,8 +2,24 @@
 (() => {
   if (typeof window.nodecg !== 'undefined') return;
 
+  const pageParams = new URLSearchParams(location.search);
+  const overlayKey = pageParams.get('key') || '';
+  const pinnedGame = pageParams.get('game') || '';
+
+  const buildQuery = (extra = {}) => {
+    const q = new URLSearchParams();
+    if (overlayKey) q.set('key', overlayKey);
+    if (pinnedGame) q.set('game', pinnedGame);
+    for (const [k, v] of Object.entries(extra)) {
+      if (v) q.set(k, v);
+    }
+    const str = q.toString();
+    return str ? `?${str}` : '';
+  };
+
+  window.iglooContext = { key: overlayKey, game: pinnedGame, buildQuery };
+
   const replicants = new Map();
-  let initialFetched = false;
   let ws = null;
   let reconnectTimer = null;
   let pingTimer = null;
@@ -25,10 +41,13 @@
 
     set value(nextVal) {
       this._applyServerValue(nextVal);
-      fetch('/api/replicant', {
+      fetch(`/api/replicant${buildQuery()}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: this.name, value: nextVal })
+        headers: {
+          'content-type': 'application/json',
+          ...(overlayKey ? { 'x-igloo-key': overlayKey } : {})
+        },
+        body: JSON.stringify({ name: this.name, value: nextVal, gameId: pinnedGame })
       }).catch(() => {});
     }
 
@@ -88,13 +107,13 @@
 
   async function fetchInitialState() {
     try {
-      const res = await fetch('/api/state', { cache: 'no-store' });
+      const res = await fetch(`/api/state${buildQuery()}`, {
+        cache: 'no-store',
+        headers: overlayKey ? { 'x-igloo-key': overlayKey } : {}
+      });
       if (!res.ok) return;
       const body = await res.json();
-      if (body?.state) {
-        initialFetched = true;
-        applyStateMap(body.state);
-      }
+      if (body?.state) applyStateMap(body.state);
     } catch (_) {}
   }
 
@@ -102,7 +121,7 @@
     clearTimeout(reconnectTimer);
     clearInterval(pingTimer);
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${location.host}/api/ws`;
+    const url = `${proto}//${location.host}/api/ws${buildQuery()}`;
     try {
       ws = new WebSocket(url);
     } catch (_) {
@@ -111,7 +130,6 @@
     }
 
     ws.addEventListener('open', () => {
-      // 25s heartbeat keeps Cloudflare proxy WebSockets alive indefinitely
       pingTimer = setInterval(() => {
         if (ws && ws.readyState === WebSocket.OPEN) {
           try { ws.send(JSON.stringify({ type: 'ping' })); } catch (_) {}
@@ -123,7 +141,6 @@
       try {
         const msg = JSON.parse(event.data);
         if ((msg.type === 'init' || msg.type === 'replicants') && msg.data) {
-          initialFetched = true;
           applyStateMap(msg.data);
         }
       } catch (_) {}
@@ -144,12 +161,15 @@
       cb = payload;
       payload = {};
     }
-    const res = await fetch('/api/rpc', {
+    const res = await fetch(`/api/rpc${buildQuery()}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name, payload })
+      headers: {
+        'content-type': 'application/json',
+        ...(overlayKey ? { 'x-igloo-key': overlayKey } : {})
+      },
+      body: JSON.stringify({ name, payload, gameId: pinnedGame })
     });
-    if (res.status === 401 && location.pathname.includes('/dashboard/')) {
+    if (res.status === 401 && location.pathname.includes('/dashboard/') && !overlayKey) {
       location.href = `/login.html?next=${encodeURIComponent(location.pathname + location.search)}`;
       throw new Error('Session expired. Redirecting to login...');
     }
@@ -173,7 +193,6 @@
   fetchInitialState();
   connectWebSocket();
 
-  // Re-sync when tab returns from background
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && (!ws || ws.readyState !== WebSocket.OPEN)) {
       fetchInitialState();
