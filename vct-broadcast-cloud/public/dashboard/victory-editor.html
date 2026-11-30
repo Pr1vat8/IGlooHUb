@@ -1,14 +1,14 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Victory Showcase Designer â€” Game Win &amp; Series Win</title><link rel="stylesheet" href="editor.css">
+  <title>Victory Showcase Designer — Game Win &amp; Series Win</title><link rel="stylesheet" href="editor.css">
 </head>
 <body>
   <header class="topbar">
     <div class="identity"><span class="appmark" style="background:#f6c453;color:#11161f">V</span><div><h1>Victory Designer</h1><p>GAME WIN &amp; SERIES WIN</p></div></div>
     <span id="status" role="status">Connecting to NodeCG...</span>
-    <button id="undo" class="quiet" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>â†¶ Undo</button><button id="redo" class="quiet" type="button" aria-label="Redo" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" disabled>â†· Redo</button>
+    <button id="undo" class="quiet" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button><button id="redo" class="quiet" type="button" aria-label="Redo" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" disabled>↷ Redo</button>
     <a class="button quiet" href="control.html?standalone=true" target="_blank" rel="noopener">Showcase Control</a>
     <a class="button quiet" href="scoreboard-control.html?standalone=true" target="_blank" rel="noopener">Scoreboard Control</a>
     <button id="saveLayout" type="button">Save Victory Design</button><button id="useInController" type="button" class="primary">Use in Controller</button>
@@ -18,8 +18,8 @@
       <section><h2>Victory Mode &amp; Document</h2>
         <label for="victoryMode">Editing showcase type</label>
         <select id="victoryMode">
-          <option value="game-win">ðŸ† Game Win Showcase (Game 1, 2, 3â€¦)</option>
-          <option value="series-win">ðŸ‘‘ Series Win Showcase</option>
+          <option value="game-win">🏆 Game Win Showcase (Game 1, 2, 3…)</option>
+          <option value="series-win">👑 Series Win Showcase</option>
         </select>
         <div class="bounds">
           <div><label for="leftTeam">Team 1 (Left)</label><select id="leftTeam"></select></div>
@@ -65,15 +65,15 @@
           </div>
         </div>
         <div class="section-heading"><label for="opacity">Opacity</label><output id="opacityValue">100%</output></div><input id="opacity" type="range" min="0" max="100" value="100">
-        <label for="animation">Layer animation</label><select id="animation"><option value="none">None â€” static layer</option><option value="fade">Fade</option><option value="slide-up">Slide up</option><option value="zoom">Zoom</option></select>
+        <label for="animation">Layer animation</label><select id="animation"><option value="none">None — static layer</option><option value="fade">Fade</option><option value="slide-up">Slide up</option><option value="zoom">Zoom</option></select>
         <div class="inline"><button id="visibility" type="button">Hide</button><button id="lock" type="button">Lock</button></div>
       </section>
     </aside>
     <section class="canvas-area">
-      <div class="canvas-toolbar"><span class="document-title" id="documentTitle">Game Win Showcase</span><span class="dimensions">1920 Ã— 1080</span><button id="play" type="button">â–¶ Preview Animation</button><button id="resetPreview" type="button" class="quiet">Static Hold</button></div>
+      <div class="canvas-toolbar"><span class="document-title" id="documentTitle">Game Win Showcase</span><span class="dimensions">1920 × 1080</span><button id="play" type="button">▶ Preview Animation</button><button id="resetPreview" type="button" class="quiet">Static Hold</button></div>
       <div class="canvas-workspace"><div class="canvas-frame"><iframe id="canvas" loading="lazy" title="Victory design canvas" src="../graphics/showcase.html?mode=preview&amp;edit=1&amp;editor=1"></iframe></div></div>
-      <footer class="canvas-footer"><span>Click any layer to select Â· Drag to move Â· Drag its corner handle to resize</span><span id="dirtyState">Draft copy</span></footer>
-      <div class="editor-note">Design <strong>Game Win (Game 1, 2, 3â€¦)</strong> and <strong>Series Win</strong> showcases separately. Click <strong>Use in Controller</strong> to apply and rehearse in the main controller.</div>
+      <footer class="canvas-footer"><span>Click any layer to select · Drag to move · Drag its corner handle to resize</span><span id="dirtyState">Draft copy</span></footer>
+      <div class="editor-note">Design <strong>Game Win (Game 1, 2, 3…)</strong> and <strong>Series Win</strong> showcases separately. Click <strong>Use in Controller</strong> to apply and rehearse in the main controller.</div>
     </section>
     <aside class="layers-panel">
       <div class="layers-heading"><div><h2>Victory Layers</h2><p>Front to back</p></div><span id="layerCount" class="badge">20</span></div>
