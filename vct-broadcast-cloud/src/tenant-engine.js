@@ -1,4 +1,4 @@
-import { createBroadcastEngine, DEFAULT_SEED_TEAMS, clone } from './engine.js';
+import { createBroadcastEngine, DEFAULT_SEED_TEAMS, SCOREBOARD_BASE_LAYERS, clone } from './engine.js';
 import {
   BUILTIN_GAME_PROFILES,
   DEFAULT_GAME_ID,
@@ -6,6 +6,10 @@ import {
   normalizeGameId,
   normalizeGameProfile
 } from './game-profiles.js';
+
+function blankScoreboardLayers() {
+  return clone(SCOREBOARD_BASE_LAYERS).map(layer => ({ ...layer, visible: false }));
+}
 
 function seedForGame(profile) {
   const teams = clone(DEFAULT_SEED_TEAMS).map(team => ({
@@ -16,12 +20,17 @@ function seedForGame(profile) {
     }))
   }));
   const firstMap = profile.maps?.[0] || 'GAME 1';
+  const sbDraft = {
+    mapName: firstMap,
+    stage: `${profile.shortName || 'TOURNAMENT'} PLAYOFFS`
+  };
+  if (profile.noDefaultOverlay) {
+    sbDraft.layers = blankScoreboardLayers();
+  }
   return {
     teamLibrary: teams,
-    scoreboardDraft: {
-      mapName: firstMap,
-      stage: `${profile.shortName || 'TOURNAMENT'} PLAYOFFS`
-    }
+    scoreboardDraft: sbDraft,
+    ...(profile.noDefaultOverlay ? { blankOverlayApplied: true } : {})
   };
 }
 
@@ -89,11 +98,21 @@ export function createTenantEngine(adapter = {}) {
 
     const engine = createBroadcastEngine({
       loadState: async () => {
-        if (savedGames.has(gid)) return savedGames.get(gid);
+        if (savedGames.has(gid)) {
+          const existing = savedGames.get(gid);
+          if (profile.noDefaultOverlay && !existing.blankOverlayApplied && !existing.scoreboardDraft?.designAsset) {
+            const migrated = clone(existing);
+            migrated.scoreboardDraft = { ...(migrated.scoreboardDraft || {}), layers: blankScoreboardLayers() };
+            migrated.blankOverlayApplied = true;
+            savedGames.set(gid, migrated);
+            return migrated;
+          }
+          return existing;
+        }
         return seedForGame(profile);
       },
       saveState: async (snapshot) => {
-        savedGames.set(gid, snapshot);
+        savedGames.set(gid, profile.noDefaultOverlay ? { ...snapshot, blankOverlayApplied: true } : snapshot);
         if (Array.isArray(snapshot.customFonts) && snapshot.customFonts.length) {
           customFonts = clone(snapshot.customFonts);
         }

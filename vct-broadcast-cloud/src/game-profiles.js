@@ -1,60 +1,43 @@
 export const BUILTIN_GAME_PROFILES = [
   {
     id: 'valorant',
-    name: 'Valorant / Valorant Mobile',
-    shortName: 'VALORANT',
+    name: 'Valorant Mobile',
+    shortName: 'VALM',
     masthead: 'VALORANT MOBILE',
     accentColor: '#ff4655',
     rosterSize: 5,
     gameLabel: 'GAME',
+    noDefaultOverlay: false,
     roles: ['DUELIST', 'INITIATOR', 'CONTROLLER', 'SENTINEL', 'FLEX'],
     maps: ['ASCENT', 'BIND', 'HAVEN', 'SPLIT', 'LOTUS', 'SUNSET', 'ABYSS', 'ICEBOX', 'PEARL', 'BREEZE', 'FRACTURE']
   },
   {
     id: 'mlbb',
     name: 'Mobile Legends: Bang Bang',
-    shortName: 'MLBB',
+    shortName: 'ML',
     masthead: 'MOBILE LEGENDS',
     accentColor: '#f6c453',
     rosterSize: 5,
     gameLabel: 'GAME',
+    noDefaultOverlay: true,
     roles: ['EXP LANE', 'JUNGLER', 'MID LANE', 'GOLD LANE', 'ROAMER'],
     maps: ['LAND OF DAWN', 'GAME 1', 'GAME 2', 'GAME 3', 'GAME 4', 'GAME 5', 'GAME 6', 'GAME 7']
   },
   {
-    id: 'cs2',
-    name: 'Counter-Strike 2',
-    shortName: 'CS2',
-    masthead: 'COUNTER-STRIKE 2',
+    id: 'codm',
+    name: 'Call of Duty: Mobile',
+    shortName: 'CODM',
+    masthead: 'CALL OF DUTY: MOBILE',
     accentColor: '#f59e0b',
     rosterSize: 5,
-    gameLabel: 'MAP',
-    roles: ['ENTRY', 'AWPER', 'IGL', 'SUPPORT', 'LURKER'],
-    maps: ['MIRAGE', 'INFERNO', 'NUKE', 'ANCIENT', 'ANUBIS', 'VERTIGO', 'DUST II', 'TRAIN']
-  },
-  {
-    id: 'dota2',
-    name: 'Dota 2',
-    shortName: 'DOTA 2',
-    masthead: 'DOTA 2 CHAMPIONSHIP',
-    accentColor: '#e11d48',
-    rosterSize: 5,
     gameLabel: 'GAME',
-    roles: ['POS 1 CARRY', 'POS 2 MID', 'POS 3 OFFLANE', 'POS 4 SUPPORT', 'POS 5 HARD SUPPORT'],
-    maps: ['DOTA 2 ARENA', 'GAME 1', 'GAME 2', 'GAME 3', 'GAME 4', 'GAME 5']
-  },
-  {
-    id: 'lol',
-    name: 'League of Legends',
-    shortName: 'LOL',
-    masthead: 'LEAGUE OF LEGENDS',
-    accentColor: '#34b9df',
-    rosterSize: 5,
-    gameLabel: 'GAME',
-    roles: ['TOP', 'JUNGLE', 'MID', 'BOT', 'SUPPORT'],
-    maps: ["SUMMONER'S RIFT", 'GAME 1', 'GAME 2', 'GAME 3', 'GAME 4', 'GAME 5']
+    noDefaultOverlay: false,
+    roles: ['SLAYER', 'OBJECTIVE', 'ANCHOR', 'SUPPORT', 'FLEX'],
+    maps: ['STANDOFF', 'FIRING RANGE', 'RAID', 'SUMMIT', 'TAKEOFF', 'TUNISIA', 'HACKNEY YARD', 'CRASH', 'CROSSFIRE', 'NUKETOWN']
   }
 ];
+
+const REMOVED_LEGACY_BUILTINS = new Set(['cs2', 'dota2', 'lol']);
 
 export const DEFAULT_GAME_ID = 'valorant';
 
@@ -75,6 +58,7 @@ export function normalizeGameProfile(input, fallback = null) {
   const accentColor = /^#[0-9a-f]{6}$/i.test(v.accentColor || '') ? v.accentColor : (base.accentColor || '#ff4655');
   const rosterSize = Math.max(1, Math.min(6, Math.round(Number(v.rosterSize ?? base.rosterSize ?? 5) || 5)));
   const gameLabel = cleanText(v.gameLabel || base.gameLabel || 'GAME', 12).toUpperCase();
+  const noDefaultOverlay = v.noDefaultOverlay !== undefined ? Boolean(v.noDefaultOverlay) : Boolean(base.noDefaultOverlay);
 
   const rawRoles = Array.isArray(v.roles)
     ? v.roles
@@ -98,6 +82,7 @@ export function normalizeGameProfile(input, fallback = null) {
     accentColor,
     rosterSize,
     gameLabel,
+    noDefaultOverlay,
     roles: roles.length ? roles : ['PLAYER 1', 'PLAYER 2', 'PLAYER 3', 'PLAYER 4', 'PLAYER 5'],
     maps: maps.length ? maps : ['GAME 1', 'GAME 2', 'GAME 3'],
     builtin: BUILTIN_GAME_PROFILES.some(g => g.id === id)
@@ -113,6 +98,7 @@ export function mergeGameProfiles(customList = []) {
     for (const item of customList) {
       if (!item || typeof item !== 'object' || !item.id) continue;
       const id = normalizeGameId(item.id);
+      if (REMOVED_LEGACY_BUILTINS.has(id) && item.builtin) continue;
       const base = byId.get(id) || BUILTIN_GAME_PROFILES[0];
       byId.set(id, normalizeGameProfile({ ...item, id }, base));
     }
