@@ -319,17 +319,17 @@
       </div>
 
       <nav class="tabs" aria-label="Broadcast workspace tabs">
-        <button class="tab-btn active" data-src="/dashboard/control.html">Showcase Control</button>
-        <button class="tab-btn" data-src="/dashboard/scoreboard-control.html">Top Scoreboard</button>
-        <button class="tab-btn" data-src="/dashboard/dock.html">OBS Dock</button>
-        <span class="tab-group-sep"></span>
-        <button class="tab-btn" data-src="/dashboard/victory-editor.html">🏆 Victory Designer</button>
-        <button class="tab-btn" data-src="/dashboard/editor.html">Showcase Designer</button>
-        <button class="tab-btn" data-src="/dashboard/scoreboard-editor.html">Scoreboard Designer</button>
-        <span class="tab-group-sep"></span>
-        <button class="tab-btn" data-src="/dashboard/library.html">Team Library</button>
-        <button class="tab-btn" data-panel="games">🎮 Games &amp; OBS Docks</button>
-        <button class="tab-btn" data-panel="account">👤 Profile &amp; Accounts</button>
+        <button class="tab-btn active" data-roles="admin,manager,controller" data-src="/dashboard/control.html">Showcase Control</button>
+        <button class="tab-btn" data-roles="admin,manager,controller" data-src="/dashboard/scoreboard-control.html">Top Scoreboard</button>
+        <button class="tab-btn" data-roles="admin,manager,controller" data-src="/dashboard/dock.html">OBS Dock</button>
+        <span class="tab-group-sep" data-roles="admin,manager"></span>
+        <button class="tab-btn" data-roles="admin,manager,editor" data-src="/dashboard/victory-editor.html">🏆 Victory Designer</button>
+        <button class="tab-btn" data-roles="admin,manager,editor" data-src="/dashboard/editor.html">Showcase Designer</button>
+        <button class="tab-btn" data-roles="admin,manager,editor" data-src="/dashboard/scoreboard-editor.html">Scoreboard Designer</button>
+        <span class="tab-group-sep" data-roles="admin,manager"></span>
+        <button class="tab-btn" data-roles="admin,manager,data_manager" data-src="/dashboard/library.html">Team Library</button>
+        <button class="tab-btn" data-roles="admin,manager,editor,controller,data_manager" data-panel="games">🎮 Games &amp; OBS Docks</button>
+        <button class="tab-btn" data-roles="admin,manager,editor,controller,data_manager" data-panel="account">👤 Profile &amp; Staff</button>
       </nav>
 
       <div class="user-area">
@@ -432,22 +432,26 @@
           </div>
 
           <div class="card" id="adminAccountsCard" style="display:none">
-            <h2>Organization Accounts (Admin Only)</h2>
-            <p>Create isolated broadcast accounts for other casters, producers, or studios. Each account gets its own separate workspace, game profiles, and OBS/vMix secret key.</p>
+            <h2 id="accountsCardTitle">Workspace Staff &amp; Accounts</h2>
+            <p id="accountsCardDesc">Create staff accounts for your own isolated broadcast workspace: <strong>Graphic Editors</strong> (designers), <strong>Livestream Controllers</strong> (live show &amp; score operators), and <strong>Data Managers</strong> (team rosters &amp; profile pics).</p>
             <div id="accountsList"></div>
             <form id="accountForm">
               <div class="form-grid">
                 <label class="field">Username
-                  <input id="accUser" placeholder="e.g. caster2" required maxlength="32">
+                  <input id="accUser" placeholder="e.g. studio_editor1" required maxlength="32">
                 </label>
-                <label class="field">Display / Studio Name
-                  <input id="accDisplay" placeholder="e.g. Studio B" maxlength="48">
+                <label class="field">Display / Staff Name
+                  <input id="accDisplay" placeholder="e.g. Alex (Editor)" maxlength="48">
                 </label>
                 <label class="field">Password
                   <input id="accPass" type="password" placeholder="Password" required>
                 </label>
-                <label class="field">Role
-                  <select id="accRole"><option value="operator">Operator (Own Workspace)</option><option value="admin">Admin</option></select>
+                <label class="field">Account Role
+                  <select id="accRole">
+                    <option value="editor">Graphic Editor (Designers Only)</option>
+                    <option value="controller">Livestream Controller (Live &amp; OBS Dock)</option>
+                    <option value="data_manager">Data Manager (Teams &amp; Profile Pics)</option>
+                  </select>
                 </label>
               </div>
               <div class="btn-row" style="margin-top:12px">
@@ -644,7 +648,7 @@
       if (panelName === 'games') loadState();
       if (panelName === 'account') {
         refreshUrls();
-        if (currentUser?.role === 'admin') loadAccounts();
+        if (currentUser && ['admin', 'manager'].includes(currentUser.role)) loadAccounts();
       }
     }
 
@@ -737,6 +741,14 @@
       location.href = '/login.html';
     });
 
+    const ROLE_LABELS = {
+      admin: 'Super Admin',
+      manager: 'Production Manager',
+      editor: 'Graphic Editor',
+      controller: 'Livestream Controller',
+      data_manager: 'Data Manager'
+    };
+
     async function loadAccounts() {
       const box = document.getElementById('accountsList');
       const res = await fetch('/api/auth/accounts');
@@ -746,17 +758,22 @@
         const row = document.createElement('div');
         row.className = 'account-row';
         const info = document.createElement('span');
-        info.innerHTML = `<strong>${acc.username}</strong> — ${acc.displayName || acc.username} <span style="color:var(--muted);font-size:12px">(${acc.role})</span>`;
+        const wsBadge = acc.workspaceId ? ` · Workspace: <strong>${acc.workspaceId}</strong>` : '';
+        info.innerHTML = `<strong>${acc.username}</strong> — ${acc.displayName || acc.username} <span style="color:var(--muted);font-size:12px">(${ROLE_LABELS[acc.role] || acc.role}${wsBadge})</span>`;
         row.appendChild(info);
         const actions = document.createElement('div');
         actions.className = 'btn-row';
-        const copyKey = document.createElement('button');
-        copyKey.type = 'button';
-        copyKey.className = 'btn';
-        copyKey.textContent = 'Copy OBS Dock URL';
-        copyKey.addEventListener('click', () => copyText(`${location.origin}/dashboard/dock.html?key=${encodeURIComponent(acc.overlayKey)}`, copyKey));
-        actions.appendChild(copyKey);
-        if (acc.username.toLowerCase() !== 'admin') {
+        if (acc.role === 'admin' || acc.role === 'manager') {
+          const copyKey = document.createElement('button');
+          copyKey.type = 'button';
+          copyKey.className = 'btn';
+          copyKey.textContent = 'Copy OBS Dock URL';
+          copyKey.addEventListener('click', () => copyText(`${location.origin}/dashboard/dock.html?key=${encodeURIComponent(acc.overlayKey)}`, copyKey));
+          actions.appendChild(copyKey);
+        }
+        const canDelete = acc.username.toLowerCase() !== 'admin' &&
+          (currentUser?.role === 'admin' || (currentUser?.role === 'manager' && !['admin', 'manager'].includes(acc.role)));
+        if (canDelete) {
           const del = document.createElement('button');
           del.type = 'button';
           del.className = 'btn danger';
@@ -796,12 +813,34 @@
         return;
       }
       status.style.color = 'var(--ok)';
-      status.textContent = `Saved account "${data.account.username}" with its own isolated workspace & OBS key.`;
+      status.textContent = `Saved ${ROLE_LABELS[data.account.role] || data.account.role} "${data.account.username}" in workspace "${data.account.workspaceId}".`;
       document.getElementById('accUser').value = '';
       document.getElementById('accDisplay').value = '';
       document.getElementById('accPass').value = '';
       loadAccounts();
     });
+
+    function applyRoleVisibility(role) {
+      document.querySelectorAll('[data-roles]').forEach(el => {
+        const allowed = el.dataset.roles.split(',');
+        el.style.display = allowed.includes(role) ? '' : 'none';
+      });
+      // Hide key rotation for non-owner staff roles
+      const regenBtn = document.getElementById('regenKeyBtn');
+      if (regenBtn) regenBtn.style.display = ['admin', 'manager'].includes(role) ? '' : 'none';
+
+      // Open each role's primary default tool automatically
+      const defaultTabByRole = {
+        editor: '/dashboard/victory-editor.html',
+        controller: '/dashboard/control.html',
+        data_manager: '/dashboard/library.html'
+      };
+      const preferred = defaultTabByRole[role];
+      if (preferred) {
+        const targetBtn = tabBtns.find(b => b.dataset.src === preferred);
+        if (targetBtn) targetBtn.click();
+      }
+    }
 
     (async () => {
       try {
@@ -812,11 +851,24 @@
           return;
         }
         currentUser = data.user;
-        document.getElementById('currentUser').textContent = `● ${currentUser.displayName || currentUser.username}`;
-        document.getElementById('profUser').value = currentUser.username;
+        document.getElementById('currentUser').textContent = `● ${currentUser.displayName || currentUser.username} · ${ROLE_LABELS[currentUser.role] || currentUser.role}`;
+        document.getElementById('profUser').value = `${currentUser.username} (Workspace: ${currentUser.workspaceId})`;
         document.getElementById('profDisplay').value = currentUser.displayName || currentUser.username;
-        if (currentUser.role === 'admin') {
+
+        applyRoleVisibility(currentUser.role);
+
+        if (['admin', 'manager'].includes(currentUser.role)) {
           document.getElementById('adminAccountsCard').style.display = 'block';
+          if (currentUser.role === 'admin') {
+            const roleSel = document.getElementById('accRole');
+            const mgrOpt = document.createElement('option');
+            mgrOpt.value = 'manager';
+            mgrOpt.textContent = 'Production Manager (New Isolated Workspace & Database)';
+            roleSel.prepend(mgrOpt);
+            roleSel.value = 'manager';
+            document.getElementById('accountsCardTitle').textContent = 'Production Managers & Workspace Staff';
+            document.getElementById('accountsCardDesc').innerHTML = 'Create <strong>Production Managers</strong> (each gets their own isolated database, editors, teams, assets &amp; OBS key) or add <strong>Editors</strong>, <strong>Livestream Controllers</strong>, and <strong>Data Managers</strong> to your workspace.';
+          }
         }
         await loadState();
       } catch (_) {}

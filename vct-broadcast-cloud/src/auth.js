@@ -1,6 +1,53 @@
 const COOKIE_NAME = 'igloohub_session';
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
+export const VALID_ROLES = ['admin', 'manager', 'editor', 'controller', 'data_manager'];
+
+const ROLE_ALLOWED_RPCS = {
+  editor: new Set([
+    'listCustomFonts', 'listGameProfiles', 'setActiveGame', 'saveGameProfile',
+    'saveDraft', 'saveLayout', 'loadLayout', 'getLayout',
+    'saveVictoryDraft', 'saveVictoryLayout', 'getVictoryLayout', 'loadVictoryLayout', 'resetVictoryTemplate',
+    'stagePreview', 'previewControl',
+    'scoreboardSaveDraft', 'scoreboardSaveLayout', 'scoreboardGetLayout', 'scoreboardLoadLayout', 'scoreboardGetTemplate',
+    'scoreboardStage', 'scoreboardPreviewAction',
+    'uploadDesign', 'uploadLayerAsset', 'uploadCustomFont'
+  ]),
+  controller: new Set([
+    'listCustomFonts', 'listGameProfiles', 'setActiveGame',
+    'loadLayout', 'getLayout', 'loadVictoryLayout', 'getVictoryLayout',
+    'stagePreview', 'previewControl', 'takeLive', 'liveControl', 'triggerWinShowcase',
+    'scoreboardSwapSides', 'scoreboardAdjustScore', 'scoreboardSaveDraft',
+    'scoreboardStage', 'scoreboardPreviewAction', 'scoreboardTakeLive', 'scoreboardUpdateLive', 'scoreboardHideLive',
+    'scoreboardLoadLayout', 'scoreboardGetLayout'
+  ]),
+  data_manager: new Set([
+    'listCustomFonts', 'listGameProfiles', 'setActiveGame', 'saveGameProfile',
+    'saveTeam', 'uploadAsset', 'reloadTeamLibrary'
+  ])
+};
+
+export function canRoleRunRpc(role, rpcName) {
+  if (role === 'admin' || role === 'manager') return true;
+  const set = ROLE_ALLOWED_RPCS[role];
+  return set ? set.has(rpcName) : false;
+}
+
+export function canRoleAccessPage(role, pathname) {
+  if (role === 'admin' || role === 'manager') return true;
+  if (pathname === '/' || pathname === '/index.html' || pathname === '/login.html') return true;
+  if (role === 'editor') {
+    return ['/dashboard/editor.html', '/dashboard/victory-editor.html', '/dashboard/scoreboard-editor.html'].includes(pathname);
+  }
+  if (role === 'controller') {
+    return ['/dashboard/control.html', '/dashboard/scoreboard-control.html', '/dashboard/dock.html'].includes(pathname);
+  }
+  if (role === 'data_manager') {
+    return ['/dashboard/library.html'].includes(pathname);
+  }
+  return false;
+}
+
 function toBase64Url(str) {
   const b64 = typeof Buffer !== 'undefined'
     ? Buffer.from(str, 'utf8').toString('base64')
@@ -47,7 +94,8 @@ export async function hashPassword(password, salt = 'igloohub-v1') {
 export async function createSessionToken(user, secret = 'igloohub-cloud-secret-2026') {
   const payload = {
     u: user.username,
-    r: user.role || 'admin',
+    r: user.role || 'manager',
+    w: user.workspaceId || user.username.toLowerCase(),
     exp: Date.now() + TOKEN_TTL_MS
   };
   const encoded = toBase64Url(JSON.stringify(payload));
@@ -64,7 +112,7 @@ export async function verifySessionToken(token, secret = 'igloohub-cloud-secret-
   try {
     const payload = JSON.parse(fromBase64Url(encoded));
     if (!payload || !payload.u || Number(payload.exp) < Date.now()) return null;
-    return { username: payload.u, role: payload.r || 'operator' };
+    return { username: payload.u, role: payload.r || 'controller', workspaceId: payload.w || payload.u.toLowerCase() };
   } catch (_) {
     return null;
   }
@@ -91,18 +139,20 @@ export function clearSessionCookie() {
   return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
-function toPublicAccount(acc) {
-  if (!acc) return null;
-  return {
-    username: acc.username,
-    role: acc.role || 'operator',
-    displayName: acc.displayName || acc.username,
-    overlayKey: acc.overlayKey || ''
-  };
-}
-
 export function createAccountManager({ defaultUser = 'admin', defaultPass = '12345', secret = 'igloohub-cloud-secret-2026', loadAccounts, saveAccounts } = {}) {
   const accounts = new Map();
+
+  function toPublicAccount(acc) {
+    if (!acc) return null;
+    const owner = accounts.get((acc.workspaceId || acc.username).toLowerCase()) || acc;
+    return {
+      username: acc.username,
+      role: acc.role || 'manager',
+      workspaceId: (acc.workspaceId || acc.username).toLowerCase(),
+      displayName: acc.displayName || acc.username,
+      overlayKey: owner.overlayKey || acc.overlayKey || ''
+    };
+  }
 
   async function ensureInitialized() {
     if (accounts.size > 0) return;
@@ -112,14 +162,18 @@ export function createAccountManager({ defaultUser = 'admin', defaultPass = '123
       if (Array.isArray(saved)) {
         for (const acc of saved) {
           if (acc && acc.username && acc.passwordHash) {
+            const rawRole = acc.role === 'operator' ? 'manager' : acc.role;
+            const role = VALID_ROLES.includes(rawRole) ? rawRole : 'manager';
+            const wsId = String(acc.workspaceId || acc.username).trim().toLowerCase();
             const normalized = {
               username: String(acc.username),
-              role: acc.role === 'admin' ? 'admin' : 'operator',
+              role,
+              workspaceId: wsId,
               displayName: String(acc.displayName || acc.username).slice(0, 48),
               overlayKey: typeof acc.overlayKey === 'string' && acc.overlayKey.length >= 8 ? acc.overlayKey : generateOverlayKey(),
               passwordHash: acc.passwordHash
             };
-            if (!acc.overlayKey) dirty = true;
+            if (!acc.overlayKey || !acc.workspaceId || acc.role === 'operator') dirty = true;
             accounts.set(normalized.username.toLowerCase(), normalized);
           }
         }
@@ -130,6 +184,7 @@ export function createAccountManager({ defaultUser = 'admin', defaultPass = '123
       accounts.set(adminKey, {
         username: String(defaultUser || 'admin'),
         role: 'admin',
+        workspaceId: adminKey,
         displayName: 'IGlooHUb Admin',
         overlayKey: generateOverlayKey(),
         passwordHash: await hashPassword(String(defaultPass || '12345'))
@@ -156,7 +211,10 @@ export function createAccountManager({ defaultUser = 'admin', defaultPass = '123
     const clean = String(key || '').trim();
     if (!clean) return null;
     for (const acc of accounts.values()) {
-      if (acc.overlayKey === clean) return toPublicAccount(acc);
+      // Only workspace owners (admin / manager) hold the workspace overlayKey
+      if ((acc.role === 'admin' || acc.role === 'manager') && acc.overlayKey === clean) {
+        return toPublicAccount(acc);
+      }
     }
     return null;
   }
@@ -197,9 +255,7 @@ export function createAccountManager({ defaultUser = 'admin', defaultPass = '123
       try {
         const raw = fromBase64Url(authHeader.slice(6).trim());
         const sep = raw.indexOf(':');
-        if (sep > 0) {
-          return await verifyCredentials(raw.slice(0, sep), raw.slice(sep + 1));
-        }
+        if (sep > 0) return await verifyCredentials(raw.slice(0, sep), raw.slice(sep + 1));
       } catch (_) {}
     }
     const headerKey = getHeader('x-igloo-key') || overlayKeyParam;
@@ -210,19 +266,61 @@ export function createAccountManager({ defaultUser = 'admin', defaultPass = '123
     return null;
   }
 
-  async function listAccounts() {
+  async function listAccounts(requester) {
     await ensureInitialized();
-    return Array.from(accounts.values()).map(toPublicAccount);
+    const all = Array.from(accounts.values()).map(toPublicAccount);
+    if (!requester) return [];
+    if (requester.role === 'admin') {
+      return all;
+    }
+    if (requester.role === 'manager') {
+      // Production Managers see only their own workspace's staff accounts
+      return all.filter(a => a.workspaceId === requester.workspaceId);
+    }
+    return [];
   }
 
-  async function upsertAccount({ username, password, role = 'operator', displayName = '' }) {
+  async function upsertAccount(requester, { username, password, role = 'controller', displayName = '' }) {
     await ensureInitialized();
+    if (!requester || !['admin', 'manager'].includes(requester.role)) {
+      throw new Error('Only Admin or Production Managers can create accounts.');
+    }
     const cleanUser = String(username || '').trim();
     if (!/^[a-zA-Z0-9_.-]{2,32}$/.test(cleanUser)) {
       throw new Error('Username must be 2–32 letters, numbers, _, ., or -.');
     }
     const key = cleanUser.toLowerCase();
     const existing = accounts.get(key);
+    const adminKey = String(defaultUser || 'admin').toLowerCase();
+
+    // Production Managers can only create/edit staff (editor, controller, data_manager) inside their own workspace
+    const staffRoles = ['editor', 'controller', 'data_manager'];
+    let targetRole = VALID_ROLES.includes(role) ? role : 'controller';
+    let targetWorkspace = requester.workspaceId;
+
+    if (requester.role === 'manager') {
+      if (!staffRoles.includes(targetRole)) {
+        throw new Error('Production Managers can only create Editor, Livestream Controller, or Data Manager accounts.');
+      }
+      if (existing && existing.workspaceId !== requester.workspaceId) {
+        throw new Error('That username is already taken by another organization.');
+      }
+      if (existing && (existing.role === 'admin' || existing.role === 'manager')) {
+        throw new Error('Cannot overwrite a manager account.');
+      }
+      targetWorkspace = requester.workspaceId;
+    } else {
+      // Admin can create new Production Managers (getting their own isolated workspaceId) OR staff for admin's workspace
+      if (key === adminKey) {
+        targetRole = 'admin';
+        targetWorkspace = adminKey;
+      } else if (targetRole === 'manager' || targetRole === 'admin') {
+        targetWorkspace = key; // Isolated workspace for this Production Manager!
+      } else {
+        targetWorkspace = existing?.workspaceId || requester.workspaceId;
+      }
+    }
+
     const cleanPass = String(password ?? '');
     if (!existing && cleanPass.length < 3) {
       throw new Error('Password must be at least 3 characters.');
@@ -230,9 +328,11 @@ export function createAccountManager({ defaultUser = 'admin', defaultPass = '123
     if (cleanPass && cleanPass.length < 3) {
       throw new Error('Password must be at least 3 characters.');
     }
+
     const entry = {
       username: existing ? existing.username : cleanUser,
-      role: key === String(defaultUser || 'admin').toLowerCase() ? 'admin' : (role === 'admin' ? 'admin' : 'operator'),
+      role: targetRole,
+      workspaceId: targetWorkspace,
       displayName: String(displayName || existing?.displayName || cleanUser).trim().slice(0, 48) || cleanUser,
       overlayKey: existing?.overlayKey || generateOverlayKey(),
       passwordHash: cleanPass ? await hashPassword(cleanPass) : existing.passwordHash
@@ -259,23 +359,34 @@ export function createAccountManager({ defaultUser = 'admin', defaultPass = '123
     return toPublicAccount(acc);
   }
 
-  async function regenerateOverlayKey(username) {
+  async function regenerateOverlayKey(requester) {
     await ensureInitialized();
-    const key = String(username || '').trim().toLowerCase();
+    if (!requester || !['admin', 'manager'].includes(requester.role)) {
+      throw new Error('Only Admin or Production Managers can rotate the workspace Overlay Key.');
+    }
+    const key = String(requester.workspaceId || requester.username).trim().toLowerCase();
     const acc = accounts.get(key);
-    if (!acc) throw new Error('Account not found.');
+    if (!acc) throw new Error('Workspace owner account not found.');
     acc.overlayKey = generateOverlayKey();
     await persistAccounts();
     return toPublicAccount(acc);
   }
 
-  async function removeAccount(username) {
+  async function removeAccount(requester, username) {
     await ensureInitialized();
-    const key = String(username || '').trim().toLowerCase();
-    if (key === String(defaultUser || 'admin').toLowerCase()) {
-      throw new Error('Cannot delete the primary admin account.');
+    if (!requester || !['admin', 'manager'].includes(requester.role)) {
+      throw new Error('Only Admin or Production Managers can remove accounts.');
     }
-    if (!accounts.has(key)) throw new Error('Account not found.');
+    const key = String(username || '').trim().toLowerCase();
+    const adminKey = String(defaultUser || 'admin').toLowerCase();
+    if (key === adminKey) throw new Error('Cannot delete the primary admin account.');
+    const target = accounts.get(key);
+    if (!target) throw new Error('Account not found.');
+    if (requester.role === 'manager') {
+      if (target.workspaceId !== requester.workspaceId || target.role === 'manager' || target.role === 'admin') {
+        throw new Error('You can only remove staff accounts in your own workspace.');
+      }
+    }
     accounts.delete(key);
     await persistAccounts();
     return { ok: true };

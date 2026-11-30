@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeTeam, idOk } from './engine.js';
 import { createTenantEngine } from './tenant-engine.js';
-import { createAccountManager, makeSessionCookie, clearSessionCookie } from './auth.js';
+import { createAccountManager, makeSessionCookie, clearSessionCookie, canRoleRunRpc, canRoleAccessPage } from './auth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -344,22 +344,22 @@ export async function createIglooServer(options = {}) {
         const user = await auth.authenticateHeaders(req.headers, keyParam);
         if (!user) return sendJson(res, 401, { error: 'Authentication required.' });
         try {
-          const updated = await auth.regenerateOverlayKey(user.username);
+          const updated = await auth.regenerateOverlayKey(user);
           return sendJson(res, 200, { ok: true, user: updated });
         } catch (err) {
-          return sendJson(res, 400, { error: err.message });
+          return sendJson(res, 403, { error: err.message });
         }
       }
 
       if (pathname === '/api/auth/accounts') {
         const user = await auth.authenticateHeaders(req.headers, keyParam);
-        if (!user || user.role !== 'admin') return sendJson(res, 403, { error: 'Admin login required.' });
-        if (req.method === 'GET') return sendJson(res, 200, { accounts: await auth.listAccounts() });
+        if (!user || !['admin', 'manager'].includes(user.role)) return sendJson(res, 403, { error: 'Admin or Production Manager login required.' });
+        if (req.method === 'GET') return sendJson(res, 200, { accounts: await auth.listAccounts(user) });
         if (req.method === 'POST') {
           try {
             const body = await readBody(req);
-            const created = await auth.upsertAccount(body);
-            return sendJson(res, 200, { ok: true, account: created, accounts: await auth.listAccounts() });
+            const created = await auth.upsertAccount(user, body);
+            return sendJson(res, 200, { ok: true, account: created, accounts: await auth.listAccounts(user) });
           } catch (err) {
             return sendJson(res, 400, { error: err.message });
           }
@@ -367,17 +367,17 @@ export async function createIglooServer(options = {}) {
         if (req.method === 'DELETE') {
           try {
             const body = await readBody(req);
-            await auth.removeAccount(body.username);
-            return sendJson(res, 200, { ok: true, accounts: await auth.listAccounts() });
+            await auth.removeAccount(user, body.username);
+            return sendJson(res, 200, { ok: true, accounts: await auth.listAccounts(user) });
           } catch (err) {
             return sendJson(res, 400, { error: err.message });
           }
         }
       }
 
-      // Resolve tenant workspace
+      // Resolve tenant workspace (staff accounts share their Production Manager's isolated workspaceId!)
       const authUser = await auth.authenticateHeaders(req.headers, keyParam);
-      const tenant = await getTenant(authUser ? authUser.username : 'admin');
+      const tenant = await getTenant(authUser ? (authUser.workspaceId || authUser.username) : 'admin');
 
       // State & vMix Feed
       if (pathname === '/api/state' && req.method === 'GET') {
@@ -416,8 +416,13 @@ export async function createIglooServer(options = {}) {
       if (pathname === '/api/rpc' && req.method === 'POST') {
         const body = await readBody(req);
         const readOnly = new Set(['listCustomFonts', 'getLayout', 'getVictoryLayout', 'scoreboardGetLayout', 'scoreboardGetTemplate', 'listGameProfiles']);
-        if (!readOnly.has(body.name) && !authUser) {
-          return sendJson(res, 401, { ok: false, error: 'Authentication required. Please sign in.' });
+        if (!readOnly.has(body.name)) {
+          if (!authUser) {
+            return sendJson(res, 401, { ok: false, error: 'Authentication required. Please sign in.' });
+          }
+          if (!canRoleRunRpc(authUser.role, body.name)) {
+            return sendJson(res, 403, { ok: false, error: `Permission denied: role "${authUser.role}" cannot run "${body.name}".` });
+          }
         }
         try {
           const result = await tenant.engine.rpc(body.name, body.payload || {}, pinnedGameId || body.gameId || '');
@@ -429,6 +434,9 @@ export async function createIglooServer(options = {}) {
 
       if (pathname === '/api/replicant' && req.method === 'POST') {
         if (!authUser) return sendJson(res, 401, { ok: false, error: 'Authentication required.' });
+        if (!['admin', 'manager', 'editor', 'controller'].includes(authUser.role)) {
+          return sendJson(res, 403, { ok: false, error: 'Permission denied.' });
+        }
         try {
           const body = await readBody(req);
           const value = await tenant.engine.setReplicant(body.name, body.value, pinnedGameId || body.gameId || '');
@@ -456,16 +464,23 @@ export async function createIglooServer(options = {}) {
         return;
       }
 
-      // Protect dashboard & hub HTML pages (note: valid ?key=<overlayKey> authenticates OBS Docks cleanly!)
+      // Protect dashboard & hub HTML pages with auth + role permissions
       const isProtectedHtml =
         pathname === '/' ||
         pathname === '/index.html' ||
         (pathname.startsWith('/dashboard/') && pathname.endsWith('.html'));
-      if (isProtectedHtml && !authUser) {
-        const nextParam = encodeURIComponent(pathname + url.search);
-        res.writeHead(302, { location: `/login.html?next=${nextParam}` });
-        res.end();
-        return;
+      if (isProtectedHtml) {
+        if (!authUser) {
+          const nextParam = encodeURIComponent(pathname + url.search);
+          res.writeHead(302, { location: `/login.html?next=${nextParam}` });
+          res.end();
+          return;
+        }
+        if (!canRoleAccessPage(authUser.role, pathname)) {
+          res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+          res.end(`Access denied for role "${authUser.role}".`);
+          return;
+        }
       }
 
       // Static files from public/
@@ -506,7 +521,7 @@ export async function createIglooServer(options = {}) {
       const keyParam = url.searchParams.get('key') || '';
       const pinnedGameId = url.searchParams.get('game') || '';
       const authUser = await auth.authenticateHeaders(req.headers, keyParam);
-      const tenant = await getTenant(authUser ? authUser.username : 'admin');
+      const tenant = await getTenant(authUser ? (authUser.workspaceId || authUser.username) : 'admin');
 
       const accept = crypto
         .createHash('sha1')

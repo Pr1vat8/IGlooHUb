@@ -1,5 +1,5 @@
 import { createTenantEngine } from './tenant-engine.js';
-import { createAccountManager, makeSessionCookie, clearSessionCookie } from './auth.js';
+import { createAccountManager, makeSessionCookie, clearSessionCookie, canRoleRunRpc, canRoleAccessPage } from './auth.js';
 
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',
@@ -144,24 +144,24 @@ export class BroadcastHubDO {
       const user = await this.auth.authenticateHeaders(request.headers);
       if (!user) return jsonResponse({ error: 'Authentication required.' }, 401);
       try {
-        const updated = await this.auth.regenerateOverlayKey(user.username);
+        const updated = await this.auth.regenerateOverlayKey(user);
         return jsonResponse({ ok: true, user: updated });
       } catch (err) {
-        return jsonResponse({ error: err.message }, 400);
+        return jsonResponse({ error: err.message }, 403);
       }
     }
 
     if (pathname === '/api/auth/accounts') {
       const user = await this.auth.authenticateHeaders(request.headers);
-      if (!user || user.role !== 'admin') return jsonResponse({ error: 'Admin login required.' }, 403);
+      if (!user || !['admin', 'manager'].includes(user.role)) return jsonResponse({ error: 'Admin or Production Manager login required.' }, 403);
       if (request.method === 'GET') {
-        return jsonResponse({ accounts: await this.auth.listAccounts() });
+        return jsonResponse({ accounts: await this.auth.listAccounts(user) });
       }
       if (request.method === 'POST') {
         try {
           const body = await request.json();
-          const created = await this.auth.upsertAccount(body);
-          return jsonResponse({ ok: true, account: created, accounts: await this.auth.listAccounts() });
+          const created = await this.auth.upsertAccount(user, body);
+          return jsonResponse({ ok: true, account: created, accounts: await this.auth.listAccounts(user) });
         } catch (err) {
           return jsonResponse({ error: err.message }, 400);
         }
@@ -169,8 +169,8 @@ export class BroadcastHubDO {
       if (request.method === 'DELETE') {
         try {
           const body = await request.json();
-          await this.auth.removeAccount(body.username);
-          return jsonResponse({ ok: true, accounts: await this.auth.listAccounts() });
+          await this.auth.removeAccount(user, body.username);
+          return jsonResponse({ ok: true, accounts: await this.auth.listAccounts(user) });
         } catch (err) {
           return jsonResponse({ error: err.message }, 400);
         }
@@ -297,10 +297,10 @@ export default {
       return authStub.fetch(new Request(forwardUrl.toString(), request));
     }
 
-    // Resolve tenant user from session cookie, Bearer/Basic header, or ?key=<overlayKey>
+    // Resolve tenant workspace from session cookie, Bearer/Basic header, or ?key=<overlayKey>
     const authUser = await resolveAuthUser(request, env, authStub);
-    const tenantUsername = authUser ? authUser.username : 'admin';
-    const tenantStub = getTenantStub(env, tenantUsername);
+    const tenantWorkspaceId = authUser ? (authUser.workspaceId || authUser.username) : 'admin';
+    const tenantStub = getTenantStub(env, tenantWorkspaceId);
 
     // Tenant API routes
     if (pathname.startsWith('/api/')) {
@@ -308,11 +308,19 @@ export default {
         const cloneReq = request.clone();
         const body = await cloneReq.json().catch(() => ({}));
         const readOnly = new Set(['listCustomFonts', 'getLayout', 'getVictoryLayout', 'scoreboardGetLayout', 'scoreboardGetTemplate', 'listGameProfiles']);
-        if (!readOnly.has(body.name) && !authUser) {
-          return jsonResponse({ ok: false, error: 'Authentication required. Please sign in or use a valid overlay key.' }, 401);
+        if (!readOnly.has(body.name)) {
+          if (!authUser) {
+            return jsonResponse({ ok: false, error: 'Authentication required. Please sign in or use a valid overlay key.' }, 401);
+          }
+          if (!canRoleRunRpc(authUser.role, body.name)) {
+            return jsonResponse({ ok: false, error: `Permission denied: role "${authUser.role}" cannot run "${body.name}".` }, 403);
+          }
         }
-      } else if (pathname === '/api/replicant' && request.method === 'POST' && !authUser) {
-        return jsonResponse({ ok: false, error: 'Authentication required.' }, 401);
+      } else if (pathname === '/api/replicant' && request.method === 'POST') {
+        if (!authUser) return jsonResponse({ ok: false, error: 'Authentication required.' }, 401);
+        if (!['admin', 'manager', 'editor', 'controller'].includes(authUser.role)) {
+          return jsonResponse({ ok: false, error: 'Permission denied.' }, 403);
+        }
       }
       const forwardUrl = new URL(request.url);
       forwardUrl.pathname = pathname;
@@ -323,7 +331,7 @@ export default {
     if (pathname.startsWith('/asset-library/')) {
       const relPath = decodeURIComponent(pathname.slice('/asset-library/'.length));
       if (env.ASSETS_BUCKET) {
-        const obj = await env.ASSETS_BUCKET.get(relPath);
+        const obj = await env.ASSETS_BUCKET.get(`tenants/${tenantWorkspaceId}/${relPath}`) || await env.ASSETS_BUCKET.get(relPath);
         if (obj) {
           const headers = new Headers();
           obj.writeHttpMetadata(headers);
@@ -344,15 +352,20 @@ export default {
       }
     }
 
-    // Protect / and /dashboard/*.html behind auth (note: ?key=<overlayKey> authenticates OBS Docks cleanly!)
+    // Protect / and /dashboard/*.html behind auth + role permissions
     const isProtectedHtml =
       pathname === '/' ||
       pathname === '/index.html' ||
       (pathname.startsWith('/dashboard/') && pathname.endsWith('.html'));
-    if (isProtectedHtml && !authUser) {
-      const loginUrl = new URL('/login.html', request.url);
-      loginUrl.searchParams.set('next', pathname + url.search);
-      return Response.redirect(loginUrl.toString(), 302);
+    if (isProtectedHtml) {
+      if (!authUser) {
+        const loginUrl = new URL('/login.html', request.url);
+        loginUrl.searchParams.set('next', pathname + url.search);
+        return Response.redirect(loginUrl.toString(), 302);
+      }
+      if (!canRoleAccessPage(authUser.role, pathname)) {
+        return new Response(`Access denied for role "${authUser.role}".`, { status: 403 });
+      }
     }
 
     if (env.ASSETS) {
