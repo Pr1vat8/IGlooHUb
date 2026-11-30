@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="shared.css"><title>Team Showcase Controller</title></head>
+<body><div class="app">
+<div class="topline"><div><div class="eyebrow">VALORANT MOBILE / BROADCAST</div><h1>Team Showcase Controller</h1><p>Choose a design, rehearse, then apply it on air.</p></div><div class="status-indicator"><i></i>LOCAL CONTROL</div></div>
+<section class="pane editor-entry"><div><h2>Design workspace</h2><p class="muted small">Arrange player photos, IGN labels, logos, and custom artwork in the separate editor.</p></div><a class="editor-link" href="editor.html?standalone=true" target="_blank" rel="noopener">Open Design Editor ↗</a></section>
+<section class="pane editor-entry"><div><h2>Game Win &amp; Series Win Designer</h2><p class="muted small">Customize victory callout panels, titles, series score boxes, roster placement, and client backgrounds for Game 1, 2, 3… Win and Series Win showcases.</p></div><a class="editor-link" href="victory-editor.html?standalone=true" target="_blank" rel="noopener">Open Victory Designer ↗</a></section>
+<section class="pane editor-entry"><div><h2>Top scoreboard</h2><p class="muted small">Control round scores, map and series details, sponsor branding, and a separate OBS overlay.</p></div><a class="editor-link" href="scoreboard-control.html?standalone=true" target="_blank" rel="noopener">Open Scoreboard ↗</a></section>
+<div class="columns"><div class="controls">
+<section class="pane"><div class="section-title"><span>01</span><h2>Composition</h2></div>
+<label>Saved design</label><div class="buttonrow"><select id="savedLayout"><option value="">No saved designs yet</option></select><button id="loadLayout">Load</button></div>
+<label>Presentation layout</label><select id="layout"><option value="single">Individual Introductions · 5 Players per Team</option><option value="versus">VS Showcase · 2 Teams Together</option></select>
+<div class="twocol"><div><label for="leftId">Team 1</label><select id="leftId"></select></div><div id="rightBlock"><label for="rightId">Team 2</label><select id="rightId"></select></div></div>
+<label>Animation preset</label><select id="preset"><option value="flash-wipe">Flash + Wipe</option><option value="slide-fade">Slide + Fade</option><option value="cinematic-zoom">Cinematic Zoom</option></select>
+<p class="muted small" style="margin-top:12px">Individual introductions reuse your design for both teams. Show Team 1, then Team 2; their photos, IGNs, logo, and name follow the selected team.</p>
+</section>
+<section class="pane"><div class="section-title"><span>02</span><h2>Rehearsal</h2></div><p class="muted small">Prepare and check the preview before going live.</p>
+<div id="previewTeamControls"><div class="buttonrow"><button id="previewTeam1" class="subtle">Preview Team 1</button><button id="previewTeam2" class="subtle">Preview Team 2</button></div><p id="previewTeamStatus" class="muted small" role="status">Stage the matchup to preview a team.</p></div>
+<label for="victoryGameNumber">Victory showcase game (Game 1, 2, 3…)</label>
+<select id="victoryGameNumber"><option value="1">Game 1</option><option value="2">Game 2</option><option value="3">Game 3</option><option value="4">Game 4</option><option value="5">Game 5</option><option value="6">Game 6</option><option value="7">Game 7</option></select>
+<label>Victory showcase rehearsal</label>
+<div class="buttonrow"><button id="previewRoundWin1" class="subtle">T1 Game 1 Win</button><button id="previewRoundWin2" class="subtle">T2 Game 1 Win</button></div>
+<div class="buttonrow"><button id="previewSeriesWin1" class="subtle">T1 Series Win</button><button id="previewSeriesWin2" class="subtle">T2 Series Win</button></div>
+<div class="buttonrow"><button id="stagePreview" class="subtle">Stage Draft</button><button id="playPreview" class="subtle">▶ Play Preview</button></div><div class="buttonrow"><button id="nextPreview" class="ghost">Full Roster</button><button id="outroPreview" class="ghost">Outro</button><button id="hidePreview" class="ghost">Hide</button></div></section>
+<section class="pane live-pane"><div class="section-title"><span>03</span><h2>Live control</h2><div id="airStatus" class="onair">OFF AIR</div></div><p class="muted small">Apply the prepared composition to the OBS output.</p><button id="takeLive" class="primary big">● Apply Live &amp; Play</button>
+<div id="liveTeamControls"><div class="buttonrow"><button id="liveTeam1" class="subtle" disabled>Show Team 1 Live</button><button id="liveTeam2" class="subtle" disabled>Show Team 2 Live</button></div><p id="liveTeamStatus" class="muted small" role="status">Apply live before switching teams.</p></div>
+<label>Live Game Win &amp; Series Win Showcase</label>
+<div class="buttonrow"><button id="liveRoundWin1" class="subtle">🏆 T1 Game 1 Win</button><button id="liveRoundWin2" class="subtle">🏆 T2 Game 1 Win</button></div>
+<div class="buttonrow"><button id="liveSeriesWin1" class="subtle">👑 T1 Series Win</button><button id="liveSeriesWin2" class="subtle">👑 T2 Series Win</button></div>
+<div class="buttonrow"><button id="nextLive" class="subtle">Full Roster</button><button id="outroLive" class="subtle">Animate Out</button></div><button id="hideLive" class="danger big">■ EMERGENCY HIDE</button></section>
+</div><div class="previewcol"><section class="pane previewpane"><div class="section-title"><span>PREVIEW</span><h2>Rehearsal monitor</h2></div><div class="frame"><iframe id="previewFrame" loading="lazy" title="Team showcase preview" src="../graphics/showcase.html?mode=preview"></iframe></div><div class="monitorbar"><span><i class="dot"></i> PREVIEW — NOT ON AIR</span><span>1920 × 1080</span></div><div class="monitorfooter"><p id="status">Connecting to NodeCG...</p><button id="copyUrl" class="ghost">Copy OBS URL</button></div></section>
+<section class="pane note"><h2>OBS setup</h2><p>Add a Browser Source at 1920 × 1080 using this URL. Keep “Shutdown source when not visible” disabled.</p><code id="obsUrl"></code></section></div></div>
+</div><script src="control.js"></script></body></html>

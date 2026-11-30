@@ -1,0 +1,33 @@
+.topbar .identity{min-width:245px}
+.editor-shell{grid-template-columns:255px minmax(340px,1fr) 285px}
+.inspector .bounds select{margin-top:6px}
+.series-map-list{display:grid;gap:6px;margin:8px 0}
+.series-map-row{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:7px;border:1px solid #334355;border-radius:7px;background:#151d28}
+.series-map-title{font-size:10px;font-weight:800;color:#dfe8f2}
+.series-map-row label{display:block;margin:0 0 3px;font-size:9px}
+.series-map-row select,.series-map-row input{width:100%;min-width:0}
+.series-map-details{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sponsor-heading{margin-top:14px}
+.sponsor-heading h2{margin:0}
+.sponsor-heading button{font-size:10px;padding:7px 8px}
+.sponsor-list{display:grid;gap:7px;margin:7px 0 12px}
+.sponsor-row{padding:8px;border:1px solid #334355;border-radius:7px;background:#151d28}
+.sponsor-row-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;color:#dfe8f2;font-size:10px}
+.sponsor-remove{padding:4px 6px;font-size:9px}
+.sponsor-row-fields{display:grid;grid-template-columns:74px minmax(0,1fr);gap:7px;align-items:center}
+.sponsor-logo-control{display:grid;gap:4px}
+.sponsor-logo-control button{padding:6px 3px;font-size:9px}
+.sponsor-logo-box{height:48px;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #35475b;border-radius:5px;background:#0d141d;color:#74879a;font-size:9px;font-weight:800}
+.sponsor-logo-box img{width:100%;height:100%;object-fit:contain}
+.sponsor-details{display:grid;gap:5px;min-width:0}
+.sponsor-details label{margin:0;font-size:9px}
+.sponsor-details input{margin-top:3px;font-size:10px}
+#shapeBlock input[type=color],#textProperties input[type=color]{height:37px;padding:3px;cursor:pointer}
+.text-heading{margin:17px 0 5px}
+.property-actions{padding:10px 0 0}
+.add-actions button{font-size:11px;padding:8px 4px}
+.canvas-frame{background:#151b25}
+.canvas-workspace{background-color:#11151c}
+[hidden]{display:none!important}
+@media(max-width:1180px){.editor-shell{grid-template-columns:225px minmax(320px,1fr) 240px}.topbar .identity{min-width:200px}}
+@media(max-width:800px){.editor-shell{display:flex;flex-direction:column}.inspector{display:block}}

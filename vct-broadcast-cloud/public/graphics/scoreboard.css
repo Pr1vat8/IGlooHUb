@@ -1,0 +1,44 @@
+:root{font-family:Arial,Helvetica,sans-serif;font-synthesis:none;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent!important}
+#viewport{position:relative;width:100%;height:100%;overflow:hidden;background:transparent}
+body.editable #viewport{background:linear-gradient(120deg,#202a36,#35423e 42%,#242b36 75%,#3c3938)!important}
+#stage{position:absolute;width:1920px;height:1080px;transform-origin:0 0}
+#scoreboard{position:relative;width:1920px;height:1080px;visibility:hidden;color:#fff}
+.score-layer{position:absolute;overflow:hidden;white-space:pre-wrap}
+.score-layer.shape{box-shadow:0 9px 27px #0007}
+.score-layer.scoreboard-bar{clip-path:polygon(3% 0,97% 0,100% 100%,0 100%)}
+.score-layer[data-layer-id="base-left-accent"]{clip-path:polygon(0 0,100% 0,88% 100%,5% 100%)}
+.score-layer[data-layer-id="base-right-accent"]{clip-path:polygon(0 0,100% 0,95% 100%,12% 100%)}
+.score-layer[data-layer-id="base-event-title"]{text-shadow:0 1px 4px #000,0 1px 10px #000!important;white-space:nowrap}
+.score-layer.text{display:flex;align-items:center;justify-content:center;line-height:1.1}
+.score-layer.image{display:flex;align-items:center;justify-content:center}
+.score-layer.image img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
+.score-layer.design-artwork img{object-fit:fill}
+.score-layer.diamonds{display:flex;align-items:center;justify-content:center;gap:6px;overflow:visible}
+.score-layer.map-series-strip{display:flex;align-items:center;gap:18px;overflow:visible;white-space:nowrap;font-size:var(--map-series-size,16px)}
+.map-series-card{display:flex;flex-direction:row;align-items:center;justify-content:var(--map-series-align,left);gap:6px;min-width:0;flex:1;padding:0;text-align:var(--map-series-align,left)}
+.map-series-state,.map-series-result{flex:none}
+.map-series-result:empty{display:none}
+.map-series-state{overflow:hidden;color:var(--map-series-color,#fff);font-family:var(--map-series-font,"Arial Narrow",sans-serif);font-size:.62em;font-weight:var(--map-series-weight,800);letter-spacing:var(--map-series-spacing,0);line-height:1.1;text-shadow:var(--map-series-shadow,none);text-overflow:ellipsis;white-space:nowrap}
+.map-series-name{min-width:0;overflow:hidden;color:var(--map-series-color,#fff);font-family:var(--map-series-font,"Arial Narrow",sans-serif);font-size:var(--map-series-size,16px);font-weight:var(--map-series-weight,800);letter-spacing:var(--map-series-spacing,0);line-height:1.2;text-shadow:var(--map-series-shadow,none);text-overflow:ellipsis;white-space:nowrap}
+.map-series-result{overflow:hidden;color:var(--map-series-color,#fff);font-family:var(--map-series-font,"Arial Narrow",sans-serif);font-size:.72em;font-weight:var(--map-series-weight,800);letter-spacing:var(--map-series-spacing,0);line-height:1.1;text-shadow:var(--map-series-shadow,none);text-overflow:ellipsis;white-space:nowrap}
+.diamond{display:block;flex:none;transform:rotate(45deg);border:2px solid #e9f0f9;background:transparent;box-shadow:0 1px 4px #000a}
+.diamond.filled{background:#f4f8fc}
+.score-layer .fallback{font:900 29px Impact,Arial,sans-serif;color:#fff9;text-align:center}
+.score-layer.map-score{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.18);clip-path:polygon(9% 0,100% 0,91% 100%,0 100%)}
+.score-layer.round-label{color:#b7c9d5}
+.score-layer.round-time{color:#fff}
+.score-layer.map-name{color:#f5f7fb}
+.score-layer.series-info{color:#b4c7d8}
+.score-layer.sponsor-text{color:#cdd9e4}
+.score-layer.sponsor-rotator-layer{display:flex;align-items:center;white-space:nowrap}
+.sponsor-rotation-content{display:flex;width:100%;height:100%;align-items:center;gap:10px;opacity:1;transition:opacity .36s ease;overflow:hidden}
+.sponsor-rotation-content img{display:block;flex:none;max-width:36%;max-height:76%;object-fit:contain;pointer-events:none}
+.sponsor-rotation-name{display:block;flex:1 1 0;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.05}
+.resize-handle{display:none}
+body.editable .score-layer{cursor:grab;touch-action:none;user-select:none}
+body.editable .score-layer.selected{outline:2px solid #ffeaaf;outline-offset:2px}
+body.editable .score-layer[data-locked="1"]{cursor:default}
+body.editable .score-layer.selected:active{cursor:grabbing}
+body.editable .score-layer.selected:not([data-locked="1"])>.resize-handle{display:block;position:absolute;right:1px;bottom:1px;width:23px;height:23px;padding:0;background:#f04e65;border:2px solid white;border-radius:4px;cursor:nwse-resize;z-index:20;touch-action:none}

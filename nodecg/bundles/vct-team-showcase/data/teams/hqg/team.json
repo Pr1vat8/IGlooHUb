@@ -1,0 +1,36 @@
+{
+  "id": "hqg",
+  "name": "HQG",
+  "abbreviation": "HQG",
+  "accentColor": "#ff4655",
+  "logo": "teams/hqg/logo-mvntes8q-0rqm1.webp",
+  "coach": "",
+  "approved": true,
+  "players": [
+    {
+      "ign": "PLAYER 1",
+      "role": "",
+      "photo": ""
+    },
+    {
+      "ign": "PLAYER 2",
+      "role": "",
+      "photo": ""
+    },
+    {
+      "ign": "PLAYER 3",
+      "role": "",
+      "photo": ""
+    },
+    {
+      "ign": "PLAYER 4",
+      "role": "",
+      "photo": ""
+    },
+    {
+      "ign": "PLAYER 5",
+      "role": "",
+      "photo": ""
+    }
+  ]
+}

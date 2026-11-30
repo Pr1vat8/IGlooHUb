@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Victory Showcase Designer — Game Win &amp; Series Win</title><link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="identity"><span class="appmark" style="background:#f6c453;color:#11161f">V</span><div><h1>Victory Designer</h1><p>GAME WIN &amp; SERIES WIN</p></div></div>
+    <span id="status" role="status">Connecting to NodeCG...</span>
+    <button id="undo" class="quiet" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button><button id="redo" class="quiet" type="button" aria-label="Redo" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" disabled>↷ Redo</button>
+    <a class="button quiet" href="control.html?standalone=true" target="_blank" rel="noopener">Showcase Control</a>
+    <a class="button quiet" href="scoreboard-control.html?standalone=true" target="_blank" rel="noopener">Scoreboard Control</a>
+    <button id="saveLayout" type="button">Save Victory Design</button><button id="useInController" type="button" class="primary">Use in Controller</button>
+  </header>
+  <main class="editor-shell">
+    <aside class="inspector">
+      <section><h2>Victory Mode &amp; Document</h2>
+        <label for="victoryMode">Editing showcase type</label>
+        <select id="victoryMode">
+          <option value="game-win">🏆 Game Win Showcase (Game 1, 2, 3…)</option>
+          <option value="series-win">👑 Series Win Showcase</option>
+        </select>
+        <div class="bounds">
+          <div><label for="leftTeam">Team 1 (Left)</label><select id="leftTeam"></select></div>
+          <div><label for="rightTeam">Team 2 (Right)</label><select id="rightTeam"></select></div>
+        </div>
+        <div class="bounds">
+          <div><label for="winningSide">Winning team</label><select id="winningSide"><option value="left">Team 1 Wins</option><option value="right">Team 2 Wins</option></select></div>
+          <div><label for="gameNumber">Game number</label><select id="gameNumber"><option value="1">Game 1</option><option value="2">Game 2</option><option value="3">Game 3</option><option value="4">Game 4</option><option value="5">Game 5</option><option value="6">Game 6</option><option value="7">Game 7</option></select></div>
+        </div>
+        <div class="bounds">
+          <div><label for="preset">Animation preset</label><select id="preset"><option value="flash-wipe">Flash + Wipe</option><option value="slide-fade">Slide + Fade</option><option value="cinematic-zoom">Cinematic Zoom</option></select></div>
+          <div><label for="portraitStyle">Player style</label><select id="portraitStyle"><option value="cards">Framed Cards</option><option value="cutout">Cutout Portraits</option></select></div>
+        </div>
+        <label for="background">Canvas background</label><select id="background"><option value="transparent">Transparent (OBS overlay)</option><option value="gradient">Built-in victory background</option><option value="client-png">Client artwork</option></select>
+        <button id="uploadDesign" type="button" class="wide">Import Client Design</button><input id="designFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <p class="hint" id="designInfo">Import a PNG, JPG or WebP as the bottom layer for this victory mode.</p>
+        <button id="resetTemplate" type="button" class="wide">Reset Default Template</button>
+        <label for="savedLayout">Saved victory designs</label><div class="inline"><select id="savedLayout"><option value="">Choose a saved design</option></select><button id="loadLayout" type="button">Load</button></div>
+        <label for="layoutName">Design name</label><input id="layoutName" maxlength="48" placeholder="e.g. Finals Game Win">
+      </section>
+      <section id="properties"><div class="section-heading"><h2>Properties</h2><span id="layerKind" class="badge">VICTORY</span></div>
+        <label for="layerName">Selected layer</label><input id="layerName" maxlength="48"><p id="backgroundHint" class="hint" hidden>Unlock this layer, then drag or resize the client artwork on the canvas.</p>
+        <div class="bounds"><label>X<input id="x" type="number" min="0" max="1920"></label><label>Y<input id="y" type="number" min="0" max="1080"></label><label>Width<input id="w" type="number" min="1" max="1920"></label><label>Height<input id="h" type="number" min="1" max="1080"></label></div>
+        <div id="shapeProperties" hidden>
+          <label for="shapeFill">Panel / shape color</label><input id="shapeFill" type="color" value="#101a28">
+        </div>
+        <div id="textProperties" hidden>
+          <label for="layerText">Text / custom override</label><input id="layerText" maxlength="100" placeholder="Leave blank for live dynamic text"><p id="boundHint" class="hint" hidden>Leave blank to show automatic match/team text, or type custom text to override.</p>
+          <div class="text-options">
+            <label class="span2" for="fontFamily">Font family<select id="fontFamily"></select></label>
+            <button id="importFont" class="span2" type="button">Import Custom Font</button><input id="fontFile" type="file" accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf" hidden>
+            <label for="fontSize">Size (px)<input id="fontSize" type="number" min="8" max="240" step="1"></label>
+            <label for="fontWeight">Weight<select id="fontWeight"><option value="400">Regular</option><option value="500">Medium</option><option value="600">Semi-bold</option><option value="700">Bold</option><option value="800">Extra-bold</option><option value="900">Black</option></select></label>
+            <label for="textColor">Text color<input id="textColor" type="color" value="#ffffff"></label>
+            <label for="textAlign">Alignment<select id="textAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+            <label for="verticalAlign">Vertical<select id="verticalAlign"><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option></select></label>
+            <label for="textTransform">Letter case<select id="textTransform"><option value="none">As typed</option><option value="uppercase">UPPERCASE</option><option value="lowercase">lowercase</option><option value="capitalize">Capitalize</option></select></label>
+            <label class="span2" for="letterSpacing">Letter spacing <output id="letterSpacingValue">2 px</output><input id="letterSpacing" type="range" min="-5" max="30" step="1"></label>
+            <label class="span2" for="lineHeight">Line height <output id="lineHeightValue">1.05</output><input id="lineHeight" type="range" min="0.7" max="2" step="0.05"></label>
+            <label for="textShadow">Shadow<select id="textShadow"><option value="none">None</option><option value="soft">Soft</option><option value="strong">Strong</option></select></label>
+            <label for="strokeWidth">Outline (px)<input id="strokeWidth" type="number" min="0" max="8" step="1"></label>
+            <label for="strokeColor">Outline color<input id="strokeColor" type="color" value="#000000"></label>
+          </div>
+        </div>
+        <div class="section-heading"><label for="opacity">Opacity</label><output id="opacityValue">100%</output></div><input id="opacity" type="range" min="0" max="100" value="100">
+        <label for="animation">Layer animation</label><select id="animation"><option value="none">None — static layer</option><option value="fade">Fade</option><option value="slide-up">Slide up</option><option value="zoom">Zoom</option></select>
+        <div class="inline"><button id="visibility" type="button">Hide</button><button id="lock" type="button">Lock</button></div>
+      </section>
+    </aside>
+    <section class="canvas-area">
+      <div class="canvas-toolbar"><span class="document-title" id="documentTitle">Game Win Showcase</span><span class="dimensions">1920 × 1080</span><button id="play" type="button">▶ Preview Animation</button><button id="resetPreview" type="button" class="quiet">Static Hold</button></div>
+      <div class="canvas-workspace"><div class="canvas-frame"><iframe id="canvas" loading="lazy" title="Victory design canvas" src="../graphics/showcase.html?mode=preview&amp;edit=1&amp;editor=1"></iframe></div></div>
+      <footer class="canvas-footer"><span>Click any layer to select · Drag to move · Drag its corner handle to resize</span><span id="dirtyState">Draft copy</span></footer>
+      <div class="editor-note">Design <strong>Game Win (Game 1, 2, 3…)</strong> and <strong>Series Win</strong> showcases separately. Click <strong>Use in Controller</strong> to apply and rehearse in the main controller.</div>
+    </section>
+    <aside class="layers-panel">
+      <div class="layers-heading"><div><h2>Victory Layers</h2><p>Front to back</p></div><span id="layerCount" class="badge">20</span></div>
+      <div class="add-actions"><button id="addText" type="button">+ Text</button><button id="addImage" type="button">+ Image</button><button id="addShape" type="button">+ Shape</button><input id="imageFile" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
+      <div id="layerList" class="layer-list" role="listbox" aria-label="Victory design layers"></div>
+      <div class="stack-actions"><button id="moveUp" type="button" title="Move toward the front">Move Up</button><button id="moveDown" type="button" title="Move toward the back">Move Down</button><button id="remove" type="button" class="danger">Delete</button></div>
+      <p class="layer-note">Victory callout panels, titles, score, team logo, team name, 5 player photos, and 5 IGNs can all be moved, resized, styled, or hidden.</p>
+    </aside>
+  </main>
+  <script src="victory-editor.js"></script>
+</body></html>

@@ -1,0 +1,13 @@
+# Dependencies & runtime state
+node_modules/
+**/node_modules/
+nodecg/db/
+nodecg/logs/
+*.log
+*.tmp
+.wrangler/
+
+# Protected & archive folders
+scoresight (OBS DONT TOUCH)/
+backup-*/
+*.zip

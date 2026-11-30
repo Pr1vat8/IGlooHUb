@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Showcase Design Editor</title><link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="identity"><span class="appmark">S</span><div><h1>Design Editor</h1><p>TEAM SHOWCASE</p></div></div>
+    <span id="status" role="status">Connecting to NodeCG...</span>
+    <button id="undo" class="quiet" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button><button id="redo" class="quiet" type="button" aria-label="Redo" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" disabled>↷ Redo</button>
+    <a class="button quiet" href="control.html?standalone=true" target="_blank" rel="noopener">Open Controller</a>
+    <button id="saveLayout">Save Layout</button><button id="useInController" class="primary">Use in Controller</button>
+  </header>
+  <main class="editor-shell">
+    <aside class="inspector">
+      <section><h2>Document</h2>
+        <label for="team">Team roster</label><select id="team"></select>
+        <a class="textlink" href="library.html?standalone=true" target="_blank" rel="noopener">Edit team photos, names &amp; logo ↗</a>
+        <label for="background">Canvas background</label><select id="background"><option value="transparent">Transparent (OBS overlay)</option><option value="gradient">Built-in background</option><option value="client-png">Client artwork</option></select>
+        <button id="uploadDesign" class="wide">Import Client Design</button><input id="designFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <p class="hint" id="designInfo">Import a PNG, JPG or WebP as the bottom layer.</p>
+        <label for="savedLayout">Saved designs</label><div class="inline"><select id="savedLayout"><option value="">Choose a saved design</option></select><button id="loadLayout">Load</button></div>
+        <label for="layoutName">Design name</label><input id="layoutName" maxlength="48" placeholder="e.g. DTK showcase">
+      </section>
+      <section id="properties"><div class="section-heading"><h2>Properties</h2><span id="layerKind" class="badge">ROSTER</span></div>
+        <label for="layerName">Selected layer</label><input id="layerName" maxlength="48"><p id="backgroundHint" class="hint" hidden>Unlock this layer, then drag or resize the client artwork on the canvas. You can also adjust its X, Y, width, and height below.</p>
+        <div class="bounds"><label>X<input id="x" type="number" min="0" max="1920"></label><label>Y<input id="y" type="number" min="0" max="1080"></label><label>Width<input id="w" type="number" min="1" max="1920"></label><label>Height<input id="h" type="number" min="1" max="1080"></label></div>
+        <div id="textProperties" hidden>
+          <label for="layerText">Text</label><input id="layerText" maxlength="100"><p id="boundHint" class="hint" hidden>Roster text follows the selected team's information.</p>
+          <div class="text-options">
+            <label class="span2" for="fontFamily">Font family<select id="fontFamily"></select></label>
+            <button id="importFont" class="span2" type="button">Import Custom Font</button><input id="fontFile" type="file" accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf" hidden>
+            <label for="fontSize">Size (px)<input id="fontSize" type="number" min="8" max="240" step="1"></label>
+            <label for="fontWeight">Weight<select id="fontWeight"><option value="400">Regular</option><option value="500">Medium</option><option value="600">Semi-bold</option><option value="700">Bold</option><option value="800">Extra-bold</option><option value="900">Black</option></select></label>
+            <label for="textColor">Text color<input id="textColor" type="color" value="#ffffff"></label>
+            <label for="textAlign">Alignment<select id="textAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+            <label for="verticalAlign">Vertical<select id="verticalAlign"><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option></select></label>
+            <label for="textTransform">Letter case<select id="textTransform"><option value="none">As typed</option><option value="uppercase">UPPERCASE</option><option value="lowercase">lowercase</option><option value="capitalize">Capitalize</option></select></label>
+            <label class="span2" for="letterSpacing">Letter spacing <output id="letterSpacingValue">2 px</output><input id="letterSpacing" type="range" min="-5" max="30" step="1"></label>
+            <label class="span2" for="lineHeight">Line height <output id="lineHeightValue">1.05</output><input id="lineHeight" type="range" min="0.7" max="2" step="0.05"></label>
+            <label for="textShadow">Shadow<select id="textShadow"><option value="none">None</option><option value="soft">Soft</option><option value="strong">Strong</option></select></label>
+            <label for="strokeWidth">Outline (px)<input id="strokeWidth" type="number" min="0" max="8" step="1"></label>
+            <label for="strokeColor">Outline color<input id="strokeColor" type="color" value="#000000"></label>
+          </div>
+        </div>
+        <div class="section-heading"><label for="opacity">Opacity</label><output id="opacityValue">100%</output></div><input id="opacity" type="range" min="0" max="100" value="100">
+        <label for="animation">Layer animation</label><select id="animation"><option value="none">None — static layer</option><option value="fade">Fade</option><option value="slide-up">Slide up</option><option value="zoom">Zoom</option></select>
+        <div class="inline"><button id="visibility">Hide</button><button id="lock">Lock</button></div>
+      </section>
+    </aside>
+    <section class="canvas-area">
+      <div class="canvas-toolbar"><span class="document-title" id="documentTitle">Untitled design</span><span class="dimensions">1920 × 1080</span><button id="play">Preview Animation</button><button id="resetPreview" class="quiet">Reset</button></div>
+      <div class="canvas-workspace"><div class="canvas-frame"><iframe id="canvas" loading="lazy" title="Design canvas" src="../graphics/showcase.html?mode=preview&amp;edit=1&amp;editor=1"></iframe></div></div>
+      <footer class="canvas-footer"><span>Click a layer to select · Drag to move · Drag its corner to resize</span><span id="dirtyState">Draft copy</span></footer>
+      <div class="editor-note">Save a reusable layout, then choose <strong>Use in Controller</strong> to prepare it for rehearsal.</div>
+    </section>
+    <aside class="layers-panel">
+      <div class="layers-heading"><div><h2>Layers</h2><p>Front to back</p></div><span id="layerCount" class="badge">13</span></div>
+      <div class="add-actions"><button id="addText">+ Text</button><button id="addImage">+ Image</button><input id="imageFile" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
+      <div id="layerList" class="layer-list" role="listbox" aria-label="Design layers"></div>
+      <div class="stack-actions"><button id="moveUp" title="Move toward the front">Move Up</button><button id="moveDown" title="Move toward the back">Move Down</button><button id="remove" class="danger">Delete</button></div>
+      <p class="layer-note">The 5 photos, 5 IGN labels, team name, logo, and background stay in every design. They can be hidden, but cannot be deleted.</p>
+    </aside>
+  </main>
+  <script src="editor.js"></script>
+</body></html>

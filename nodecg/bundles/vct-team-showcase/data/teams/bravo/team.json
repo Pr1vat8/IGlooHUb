@@ -1,0 +1,16 @@
+{
+  "id":"bravo",
+  "name":"TEAM BRAVO",
+  "abbreviation":"BRV",
+  "accentColor":"#24c9d8",
+  "logo":"teams/bravo/logo.png",
+  "coach":"",
+  "approved":true,
+  "players":[
+    {"ign":"STRYKE","role":"DUELIST","photo":"teams/bravo/players/player-0.png"},
+    {"ign":"CIPHER","role":"CONTROLLER","photo":"teams/bravo/players/player-1.png"},
+    {"ign":"ZERO","role":"INITIATOR","photo":"teams/bravo/players/player-2.png"},
+    {"ign":"GLITCH","role":"SENTINEL","photo":"teams/bravo/players/player-3.png"},
+    {"ign":"QUAKE","role":"FLEX","photo":"teams/bravo/players/player-4.png"}
+  ]
+}

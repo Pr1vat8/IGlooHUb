@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Top Scoreboard Editor</title><link rel="stylesheet" href="editor.css"><link rel="stylesheet" href="scoreboard-editor.css"></head>
+<body>
+  <header class="topbar"><div class="identity"><span class="appmark">S</span><div><h1>Scoreboard Editor</h1><p>TOP OVERLAY</p></div></div><span id="status" role="status">Connecting to NodeCG...</span><button id="undo" type="button" class="quiet" title="Undo (Ctrl+Z)" disabled>↶ Undo</button><button id="redo" type="button" class="quiet" title="Redo (Ctrl+Y)" disabled>↷ Redo</button><a class="button quiet" href="scoreboard-control.html?standalone=true" target="_blank" rel="noopener">Open Controller</a><button id="saveLayout" type="button">Save Design</button><button id="useInController" type="button" class="primary">Use in Controller</button></header>
+  <main class="editor-shell">
+    <aside class="inspector">
+      <section><h2>Document</h2>
+        <p class="hint">Live scores and match details are changed in the Controller. These values let you preview their placement.</p>
+        <div class="bounds"><div><label for="leftId">Left team</label><select id="leftId"></select></div><div><label for="rightId">Right team</label><select id="rightId"></select></div></div>
+        <div class="bounds"><div><label for="leftScore">Left score</label><input id="leftScore" type="number" min="0" max="99"></div><div><label for="rightScore">Right score</label><input id="rightScore" type="number" min="0" max="99"></div></div>
+        <div class="bounds"><div><label for="leftSeries">Left games won</label><input id="leftSeries" type="number" min="0" max="9"></div><div><label for="rightSeries">Right games won</label><input id="rightSeries" type="number" min="0" max="9"></div></div>
+        <div class="bounds"><div><label for="bestOf">Series format</label><select id="bestOf"><option value="1">Best of 1</option><option value="2">Best of 2</option><option value="3">Best of 3</option><option value="4">Best of 4</option><option value="5">Best of 5</option><option value="6">Best of 6</option><option value="7">Best of 7</option></select></div><div><label for="mapNumber">Current game</label><select id="mapNumber"></select></div></div>
+        <div id="seriesMaps" class="series-map-list" aria-label="Map schedule"></div>
+        <input id="mapName" type="hidden"><input id="previousMap1" type="hidden"><input id="previousMap1Score" type="hidden"><input id="previousMap2" type="hidden"><input id="previousMap2Score" type="hidden">
+        <div class="bounds"><div><label for="roundNumber">Game #</label><input id="roundNumber" type="number" min="1" max="99"></div><div><label for="roundTime">Time (manual)</label><input id="roundTime" maxlength="12" placeholder="1:40"></div></div>
+        <label for="stage">Event / stage</label><input id="stage" maxlength="36">
+        <div class="section-heading sponsor-heading"><h2>Sponsors</h2><button id="addSponsor" type="button">+ Add Sponsor</button></div>
+        <p class="hint">Sponsors rotate in order. Each stays on screen for its duration, then fades to the next.</p>
+        <div id="sponsorList" class="sponsor-list" aria-label="Sponsor rotation list"></div>
+        <input id="sponsorText" type="hidden">
+        <label>Client design</label><button id="uploadDesign" type="button" class="wide">Import Client Design</button><input id="designFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <p class="hint">The artwork becomes an editable layer behind the scores, team marks, map details, and sponsor. Import again to replace it.</p>
+        <input id="sponsorLogoFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <button id="referenceTemplate" type="button" class="wide">Use Reference-Style Template</button>
+        <label for="savedLayout">Saved scoreboard designs</label><div class="inline"><select id="savedLayout"><option value="">Choose a design</option></select><button id="loadLayout" type="button">Load</button></div>
+        <label for="layoutName">Design name</label><input id="layoutName" maxlength="48" placeholder="e.g. Finals top bar">
+      </section>
+      <section><div class="section-heading"><h2>Properties</h2><span id="layerKind" class="badge">LAYER</span></div>
+        <label for="layerName">Selected layer</label><input id="layerName">
+        <div class="bounds"><div><label for="x">X</label><input id="x" type="number" min="0" max="1919"></div><div><label for="y">Y</label><input id="y" type="number" min="0" max="1079"></div><div><label for="w">Width</label><input id="w" type="number" min="1" max="1920"></div><div><label for="h">Height</label><input id="h" type="number" min="1" max="1080"></div></div>
+        <div id="customTextBlock"><label for="layerText">Custom text</label><input id="layerText" maxlength="160"></div>
+        <div id="shapeBlock"><label for="fill">Shape color</label><input id="fill" type="color"></div>
+        <div id="imageProperties"><p id="imageHint" class="hint"></p><button id="replaceImage" type="button" class="wide">Replace Selected Image</button><input id="replacementFile" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
+        <div id="textProperties"><h2 class="text-heading">Text style</h2><div class="text-options">
+          <div class="span2"><label for="fontFamily">Font</label><select id="fontFamily"></select></div>
+          <div><label for="fontSize">Size</label><input id="fontSize" type="number" min="8" max="180"></div><div><label for="fontWeight">Weight</label><select id="fontWeight"><option value="400">Regular</option><option value="500">Medium</option><option value="600">Semibold</option><option value="700">Bold</option><option value="800">Extra Bold</option><option value="900">Heavy</option></select></div>
+          <div><label for="textColor">Color</label><input id="textColor" type="color"></div><div><label for="textAlign">Alignment</label><select id="textAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></div>
+          <div><label for="letterSpacing">Letter spacing</label><input id="letterSpacing" type="number" min="-5" max="20"></div><div><label for="textShadow">Shadow</label><select id="textShadow"><option value="none">None</option><option value="soft">Soft</option><option value="strong">Strong</option></select></div>
+          <button id="importFont" type="button" class="span2">Import Custom Font</button><input id="fontFile" type="file" accept=".woff2,.woff,.ttf,.otf" hidden>
+        </div></div>
+        <div class="section-heading"><label for="opacity">Opacity</label><output id="opacityValue">100%</output></div><input id="opacity" type="range" min="0" max="100" value="100">
+        <label for="animation">Entrance animation</label><select id="animation"><option value="none">None</option><option value="fade">Fade</option><option value="slide-up">Slide up</option><option value="zoom">Zoom</option></select>
+        <div class="stack-actions property-actions"><button id="visibility" type="button">Hide Layer</button><button id="lock" type="button">Lock</button></div>
+      </section>
+    </aside>
+    <section class="canvas-area"><div class="canvas-toolbar"><span id="documentTitle" class="document-title">Untitled scoreboard</span><span class="dimensions">1920 × 1080</span><button id="play" type="button">Preview Animation</button><button id="resetPreview" type="button">Reset</button></div><div class="canvas-workspace"><div class="canvas-frame"><iframe id="canvas" loading="lazy" title="Scoreboard design canvas" src="../graphics/scoreboard.html?mode=preview&editor=1"></iframe></div></div><div class="canvas-footer"><span>Click a layer to select · Drag to move · Drag its corner to resize</span><span id="dirtyState">Draft copy</span></div><div class="editor-note">Save a reusable design, then choose Use in Controller to prepare it for rehearsal.</div></section>
+    <aside class="layers-panel"><div class="layers-heading"><div><h2>Layers</h2><p>Front to back</p></div><span id="layerCount" class="badge">0</span></div><div class="add-actions"><button id="addText" type="button">+ Text</button><button id="addImage" type="button">+ Image</button><button id="addShape" type="button">+ Shape</button><input id="imageFile" type="file" accept="image/png,image/jpeg,image/webp" hidden></div><div id="layerList" class="layer-list" role="listbox"></div><div class="stack-actions"><button id="moveUp" type="button">Move Up</button><button id="moveDown" type="button">Move Down</button><button id="remove" type="button" class="danger">Delete</button></div><p class="layer-note">Client artwork stays behind the dynamic team, score, map, series, and sponsor layers. Select any layer to move, resize, style, hide, or lock it. Permanent layers can be hidden but not deleted.</p></aside>
+  </main>
+  <script src="map-catalog.js"></script><script src="series-map-form.js"></script><script src="scoreboard-editor.js"></script>
+</body></html>
+

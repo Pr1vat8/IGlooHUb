@@ -1,0 +1,36 @@
+{
+  "id": "tasad",
+  "name": "asdas",
+  "abbreviation": "DAD",
+  "accentColor": "#ff4655",
+  "logo": "teams/tasad/logo-mvhu4mke-bubtt.webp",
+  "coach": "",
+  "approved": true,
+  "players": [
+    {
+      "ign": "PLAYER 1",
+      "role": "",
+      "photo": "teams/tasad/players/player-0-mvhu4qaw-8fn8x.webp"
+    },
+    {
+      "ign": "PLAYER 2",
+      "role": "",
+      "photo": "teams/tasad/players/player-1-mvhu4s4g-ufzgd.webp"
+    },
+    {
+      "ign": "PLAYER 3",
+      "role": "",
+      "photo": "teams/tasad/players/player-2-mvhu4uf2-7f4z9.webp"
+    },
+    {
+      "ign": "PLAYER 4",
+      "role": "",
+      "photo": "teams/tasad/players/player-3-mvhu4wln-os1o7.webp"
+    },
+    {
+      "ign": "PLAYER 5",
+      "role": "",
+      "photo": "teams/tasad/players/player-4-mvhu4ysu-3yu3p.webp"
+    }
+  ]
+}

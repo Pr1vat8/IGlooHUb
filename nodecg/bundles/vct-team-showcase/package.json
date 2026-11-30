@@ -1,0 +1,83 @@
+{
+    "name":  "vct-team-showcase",
+    "version":  "1.4.0",
+    "private":  true,
+    "description":  "Local-first cinematic esports team showcase for OBS using NodeCG and GSAP",
+    "main":  "extension/index.js",
+    "scripts":  {
+                    "postinstall":  "node scripts/copy-gsap.js",
+                    "vendor:gsap":  "node scripts/copy-gsap.js",
+                    "test":  "node tests/extension.test.js && node tests/scoreboard.test.js && node tests/sponsor-render.test.js && node tests/team-library.test.js",
+                    "check":  "node --check extension/index.js && node --check extension/scoreboard.js && node --check dashboard/control.js && node --check dashboard/editor.js && node --check dashboard/victory-editor.js && node --check dashboard/library.js && node --check dashboard/map-catalog.js && node --check dashboard/series-map-form.js && node --check dashboard/scoreboard-control.js && node --check dashboard/scoreboard-editor.js && node --check dashboard/dock.js && node --check graphics/showcase.js && node --check graphics/scoreboard.js"
+                },
+    "dependencies":  {
+                         "gsap":  "3.15.0"
+                     },
+    "nodecg":  {
+                   "compatibleRange":  "^2.0.0",
+                   "dashboardPanels":  [
+                                           {
+                                               "name":  "obs-dock",
+                                               "title":  "OBS Dock",
+                                               "file":  "dock.html",
+                                               "width":  2
+                                           },
+                                           {
+                                               "name":  "showcase-control",
+                                               "title":  "VCT Showcase • Control",
+                                               "file":  "control.html",
+                                               "width":  5
+                                           },
+                                           {
+                                               "name":  "team-library",
+                                               "title":  "VCT Showcase • Teams",
+                                               "file":  "library.html",
+                                               "width":  4
+                                           },
+                                           {
+                                               "name":  "design-editor",
+                                               "title":  "Design Editor",
+                                               "file":  "editor.html",
+                                               "fullbleed":  true
+                                           },
+                                           {
+                                               "name":  "victory-editor",
+                                               "title":  "Victory Showcase Designer",
+                                               "file":  "victory-editor.html",
+                                               "fullbleed":  true
+                                           },
+                                           {
+                                               "name":  "scoreboard-control",
+                                               "title":  "Top Scoreboard • Control",
+                                               "file":  "scoreboard-control.html",
+                                               "width":  5
+                                           },
+                                           {
+                                               "name":  "scoreboard-editor",
+                                               "title":  "Top Scoreboard Editor",
+                                               "file":  "scoreboard-editor.html",
+                                               "fullbleed":  true
+                                           }
+                                       ],
+                   "graphics":  [
+                                    {
+                                        "file":  "showcase.html",
+                                        "width":  1920,
+                                        "height":  1080,
+                                        "singleInstance":  false
+                                    },
+                                    {
+                                        "file":  "scoreboard.html",
+                                        "width":  1920,
+                                        "height":  1080,
+                                        "singleInstance":  false
+                                    }
+                                ],
+                   "mount":  [
+                                 {
+                                     "directory":  "data",
+                                     "endpoint":  "asset-library"
+                                 }
+                             ]
+               }
+}

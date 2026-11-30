@@ -1,0 +1,36 @@
+{
+  "id": "alpha",
+  "name": "TEAM ALPHA",
+  "abbreviation": "ALP",
+  "accentColor": "#151414",
+  "logo": "teams/alpha/logo.png",
+  "coach": "",
+  "approved": true,
+  "players": [
+    {
+      "ign": "ACE",
+      "role": "DUELIST",
+      "photo": "teams/alpha/players/player-0-mvdvz2o1-t2vh2.webp"
+    },
+    {
+      "ign": "VIPER",
+      "role": "CONTROLLER",
+      "photo": "teams/alpha/players/player-1-mvdvz4r2-dmzbr.webp"
+    },
+    {
+      "ign": "REX",
+      "role": "INITIATOR",
+      "photo": "teams/alpha/players/player-2-mvdvz6p5-he2ki.webp"
+    },
+    {
+      "ign": "NOVA",
+      "role": "SENTINEL",
+      "photo": "teams/alpha/players/player-3-mvdvz8dd-iywbc.webp"
+    },
+    {
+      "ign": "GHOST",
+      "role": "FLEX",
+      "photo": "teams/alpha/players/player-4-mvdvzb5e-u2tt1.webp"
+    }
+  ]
+}

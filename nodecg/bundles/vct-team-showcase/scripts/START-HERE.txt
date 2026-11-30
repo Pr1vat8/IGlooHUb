@@ -1,0 +1,13 @@
+VCT Team Showcase — Windows setup (NODECS TEST)
+
+1. Install Node.js 22 and npm.
+2. NodeCG host: D:\Documents\NODECS TEST\nodecg
+3. NodeCG bundle: D:\Documents\NODECS TEST\nodecg\bundles\vct-team-showcase
+4. Read WINDOWS_SETUP.md for copy/paste PowerShell commands.
+5. In the bundle folder, run: npm install
+6. In the NodeCG host folder, run: npx nodecg start
+7. Dashboard: http://localhost:9090
+8. OBS Browser Source: http://localhost:9090/bundles/vct-team-showcase/graphics/showcase.html?mode=live
+   Width: 1920, Height: 1080.
+
+Runs independently from the older overlay manager. No OBS WebSocket needed.
