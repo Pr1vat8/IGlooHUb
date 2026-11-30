@@ -1,0 +1,25 @@
+name = "igloohub-broadcast"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[vars]
+ADMIN_USER = "admin"
+ADMIN_PASSWORD = "12345"
+
+[[durable_objects.bindings]]
+name = "BROADCAST_HUB"
+class_name = "BroadcastHubDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BroadcastHubDO"]
+
+# Optional R2 bucket for uploaded logos, portraits, fonts, and client designs.
+# If omitted, assets automatically persist in Durable Object storage and fall back to /seed-assets/.
+# [[r2_buckets]]
+# binding = "ASSETS_BUCKET"
+# bucket_name = "igloohub-assets"

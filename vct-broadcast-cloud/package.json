@@ -1,0 +1,17 @@
+{
+  "name": "igloohub-broadcast-cloud",
+  "version": "2.0.0",
+  "description": "IGlooHUb — Standalone Cloudflare Workers / Durable Objects & Node.js Broadcast Production Suite (Migrated out of NodeCG)",
+  "type": "module",
+  "main": "src/local-server.js",
+  "scripts": {
+    "start": "node --max-old-space-size=256 src/local-server.js",
+    "test": "node tests/cloud.test.js",
+    "check": "node --check src/engine.js && node --check src/auth.js && node --check src/worker.js && node --check src/local-server.js && node --check public/js/broadcast-client.js",
+    "cf:dev": "npx wrangler dev",
+    "cf:deploy": "npx wrangler deploy"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
