@@ -142,7 +142,11 @@ export function createTenantEngine(adapter = {}) {
       const loaded = await adapter.loadTenantState();
       if (loaded && typeof loaded === 'object') {
         if (Array.isArray(loaded.gameProfiles)) {
+          const beforeJson = JSON.stringify(loaded.gameProfiles);
           gameProfiles = mergeGameProfiles(loaded.gameProfiles);
+          if (JSON.stringify(gameProfiles) !== beforeJson) {
+            await saveTenantSnapshot();
+          }
         }
         if (loaded.activeGameId) {
           const cand = normalizeGameId(loaded.activeGameId);

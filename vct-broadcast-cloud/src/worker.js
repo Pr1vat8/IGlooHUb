@@ -3,7 +3,8 @@ import { createAccountManager, makeSessionCookie, clearSessionCookie, canRoleRun
 
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',
-  'cache-control': 'no-store'
+  'cache-control': 'no-store',
+  'x-igloohub-version': '2.3'
 };
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {

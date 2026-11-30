@@ -98,9 +98,13 @@ export function mergeGameProfiles(customList = []) {
     for (const item of customList) {
       if (!item || typeof item !== 'object' || !item.id) continue;
       const id = normalizeGameId(item.id);
-      if (REMOVED_LEGACY_BUILTINS.has(id) && item.builtin) continue;
+      if (REMOVED_LEGACY_BUILTINS.has(id)) continue;
       const base = byId.get(id) || BUILTIN_GAME_PROFILES[0];
-      byId.set(id, normalizeGameProfile({ ...item, id }, base));
+      const cleanedItem = { ...item, id };
+      if (id === 'valorant' && cleanedItem.name === 'Valorant / Valorant Mobile') cleanedItem.name = 'Valorant Mobile';
+      if (id === 'mlbb' && cleanedItem.shortName === 'MLBB') cleanedItem.shortName = 'ML';
+      if (id === 'mlbb') cleanedItem.noDefaultOverlay = true;
+      byId.set(id, normalizeGameProfile(cleanedItem, base));
     }
   }
   return Array.from(byId.values());
