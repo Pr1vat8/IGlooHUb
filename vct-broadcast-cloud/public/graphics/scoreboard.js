@@ -143,6 +143,7 @@
   }
   function attachDrag(node,handle){
     let start=null;
+    node.style.touchAction='none';
     node.addEventListener('pointerdown',event=>{
       if(event.button!==0)return;
       selected=node.dataset.layerId;
@@ -187,6 +188,32 @@
       }
       if(event.data?.source==='vct-scoreboard-select'){selected=event.data.layerId;root.querySelectorAll('.score-layer').forEach(node=>node.classList.toggle('selected',node.dataset.layerId===selected));}
     });
+    addEventListener('wheel',event=>{
+      if(!event.ctrlKey&&!event.metaKey)return;
+      event.preventDefault();
+      parent.postMessage({source:'vct-canvas-zoom',deltaY:event.deltaY,clientX:event.clientX,clientY:event.clientY},location.origin);
+    },{passive:false});
+    addEventListener('keydown',event=>{
+      if(!event.ctrlKey&&!event.metaKey)return;
+      if(event.key==='='||event.key==='+'){event.preventDefault();parent.postMessage({source:'vct-canvas-zoom',action:'in'},location.origin);}
+      else if(event.key==='-'||event.key==='_'){event.preventDefault();parent.postMessage({source:'vct-canvas-zoom',action:'out'},location.origin);}
+      else if(event.key==='0'){event.preventDefault();parent.postMessage({source:'vct-canvas-zoom',action:'fit'},location.origin);}
+    });
+    let lastPinchDist=0;
+    addEventListener('touchstart',event=>{
+      if(event.touches.length===2)lastPinchDist=Math.hypot(event.touches[0].clientX-event.touches[1].clientX,event.touches[0].clientY-event.touches[1].clientY);
+    },{passive:true});
+    addEventListener('touchmove',event=>{
+      if(event.touches.length===2&&lastPinchDist>0){
+        event.preventDefault();
+        const dist=Math.hypot(event.touches[0].clientX-event.touches[1].clientX,event.touches[0].clientY-event.touches[1].clientY);
+        const scaleFactor=dist/lastPinchDist;lastPinchDist=dist;
+        const clientX=(event.touches[0].clientX+event.touches[1].clientX)/2;
+        const clientY=(event.touches[0].clientY+event.touches[1].clientY)/2;
+        parent.postMessage({source:'vct-canvas-zoom',scaleFactor,clientX,clientY},location.origin);
+      }
+    },{passive:false});
+    addEventListener('touchend',()=>{lastPinchDist=0;},{passive:true});
     parent.postMessage({source:'vct-scoreboard-editor-ready'},location.origin);
   }else if(connected){
     nodecg.Replicant(mode==='preview'?'scoreboardPreview':'scoreboardProgram').on('change',action);

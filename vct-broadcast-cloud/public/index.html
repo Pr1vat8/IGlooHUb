@@ -26,26 +26,31 @@
       color: var(--text);
       font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif;
       overflow: hidden;
+      -webkit-text-size-adjust: 100%;
     }
     .shell {
       display: grid;
-      grid-template-rows: 56px 1fr;
+      grid-template-rows: auto minmax(0, 1fr);
       height: 100vh;
+      height: 100dvh;
     }
     .hub-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      padding: 0 14px;
+      gap: 8px 12px;
+      padding: 8px 14px;
+      min-height: 56px;
       background: var(--bar);
       border-bottom: 1px solid var(--line);
+      flex-wrap: nowrap;
     }
     .left-cluster {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       white-space: nowrap;
+      flex-shrink: 0;
     }
     .brand {
       display: flex;
@@ -62,6 +67,7 @@
       font-size: 14px;
       display: grid;
       place-items: center;
+      flex-shrink: 0;
     }
     .brand-title {
       font-weight: 800;
@@ -75,7 +81,8 @@
       background: #0c121b;
       border: 1px solid var(--line);
       border-radius: 6px;
-      padding: 3px 8px;
+      padding: 4px 8px;
+      max-width: 100%;
     }
     .game-switcher span {
       font-size: 11px;
@@ -91,13 +98,20 @@
       font-weight: 700;
       cursor: pointer;
       outline: none;
+      max-width: 170px;
     }
     .game-switcher select option { background: #111824; color: #fff; }
     .tabs {
       display: flex;
       align-items: center;
       gap: 4px;
+      min-width: 0;
+      flex: 1 1 auto;
       overflow-x: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--line) transparent;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: 2px;
     }
     .tab-group-sep {
       width: 1px;
@@ -117,6 +131,7 @@
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
     }
     .tab-btn:hover { color: var(--text); background: rgba(255,255,255,.04); }
     .tab-btn.active {
@@ -129,6 +144,7 @@
       align-items: center;
       gap: 8px;
       white-space: nowrap;
+      flex-shrink: 0;
     }
     .user-pill {
       font-size: 12px;
@@ -136,9 +152,12 @@
       font-weight: 700;
       background: rgba(48,209,140,.12);
       border: 1px solid rgba(48,209,140,.35);
-      padding: 4px 10px;
+      padding: 5px 10px;
       border-radius: 999px;
       cursor: pointer;
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .logout-btn {
       height: 32px;
@@ -155,6 +174,7 @@
     .workspace {
       width: 100%;
       height: 100%;
+      min-height: 0;
       position: relative;
       overflow: hidden;
     }
@@ -169,7 +189,8 @@
       display: none;
       height: 100%;
       overflow-y: auto;
-      padding: 22px;
+      -webkit-overflow-scrolling: touch;
+      padding: 20px;
     }
     .hub-container {
       max-width: 1200px;
@@ -180,12 +201,12 @@
     }
     .grid-2 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
       gap: 16px;
     }
     .game-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
       gap: 14px;
     }
     .card {
@@ -193,8 +214,9 @@
       border: 1px solid var(--line);
       border-radius: 10px;
       padding: 18px;
+      min-width: 0;
     }
-    .card h2 { margin: 0 0 6px; font-size: 16px; }
+    .card h2 { margin: 0 0 6px; font-size: clamp(15px, 2vw, 16px); }
     .card h3 { margin: 0 0 6px; font-size: 14.5px; }
     .card p { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
     .game-card {
@@ -206,6 +228,7 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
+      min-width: 0;
     }
     .game-card.is-active {
       border-color: var(--card-accent, var(--accent));
@@ -216,6 +239,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      flex-wrap: wrap;
     }
     .pill {
       font-size: 10.5px;
@@ -230,6 +254,7 @@
       font-size: 11.5px;
       color: var(--muted);
       line-height: 1.4;
+      overflow-wrap: anywhere;
     }
     .url-box {
       display: flex;
@@ -244,12 +269,19 @@
       font-family: ui-monospace, Consolas, monospace;
       font-size: 11.5px;
       color: #cfe0f8;
+      min-width: 0;
+    }
+    .url-box > span {
+      min-width: 0;
+      flex: 1 1 auto;
       overflow-x: auto;
+      white-space: nowrap;
+      scrollbar-width: thin;
     }
     .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
     .btn {
-      height: 32px;
-      padding: 0 11px;
+      min-height: 34px;
+      padding: 6px 11px;
       border-radius: 6px;
       border: 1px solid var(--line);
       background: #1a2638;
@@ -269,10 +301,11 @@
     .btn.danger { background: rgba(255,70,85,.14); border-color: rgba(255,70,85,.45); color: #ffb3bc; }
     .form-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
       gap: 10px;
       margin-top: 8px;
     }
+    .field-wide { grid-column: 1 / -1; }
     label.field {
       display: flex;
       flex-direction: column;
@@ -280,20 +313,24 @@
       font-size: 11.5px;
       font-weight: 700;
       color: #c8d5e8;
+      min-width: 0;
     }
     label.field input, label.field select {
-      height: 36px;
+      height: 38px;
       padding: 0 10px;
       border-radius: 6px;
       border: 1px solid var(--line);
       background: #0c121b;
       color: var(--text);
-      font-size: 12.5px;
+      font-size: 13px;
+      width: 100%;
+      min-width: 0;
     }
     .account-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
       gap: 10px;
       padding: 10px 12px;
       border: 1px solid var(--line);
@@ -301,7 +338,45 @@
       background: #0c121b;
       margin-bottom: 8px;
     }
+    .account-row > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
     .status-msg { font-size: 12px; color: var(--ok); margin-top: 8px; min-height: 16px; }
+
+    /* Flexible wrapping header for smaller screens and zoomed viewports */
+    @media (max-width: 1140px) {
+      .hub-bar {
+        flex-wrap: wrap;
+        padding: 8px 12px 6px;
+        gap: 6px 10px;
+      }
+      .tabs {
+        order: 3;
+        flex: 1 0 100%;
+        border-top: 1px solid var(--line);
+        padding-top: 6px;
+      }
+    }
+    @media (max-width: 640px) {
+      .hub-bar { padding: 6px 10px; gap: 6px; }
+      .left-cluster { gap: 6px; min-width: 0; flex: 1 1 auto; }
+      .brand-title { display: none; }
+      .game-switcher span { display: none; }
+      .game-switcher { padding: 3px 6px; min-width: 0; }
+      .game-switcher select { max-width: 130px; font-size: 12px; }
+      .user-pill { max-width: 120px; padding: 4px 8px; font-size: 11px; }
+      .logout-btn { height: 30px; padding: 0 8px; font-size: 11px; }
+      .tab-btn { height: 36px; padding: 0 10px; font-size: 12px; }
+      .hub-panel { padding: 12px; }
+      .card { padding: 14px; }
+      .url-box { flex-wrap: wrap; }
+      .url-box .btn { width: 100%; }
+    }
+    @media (pointer: coarse) {
+      .tab-btn, .btn, .logout-btn { min-height: 38px; }
+      label.field input, label.field select { height: 42px; font-size: 16px; }
+    }
   </style>
 </head>
 <body>
@@ -374,7 +449,7 @@
                 <label class="field">Default Roles (comma-separated)
                   <input id="gpRoles" placeholder="IGL, FRAGGER, SUPPORT, SCOUT, FLEX">
                 </label>
-                <label class="field" style="grid-column: span 2">Map / Mode Pool (comma-separated)
+                <label class="field field-wide">Map / Mode Pool (comma-separated)
                   <input id="gpMaps" placeholder="ERANGEL, MIRAMAR, SANHOK, VIKENDI">
                 </label>
               </div>

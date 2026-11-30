@@ -54,6 +54,7 @@
    if(!handle){handle=el('button','resize-handle');handle.type='button';handle.setAttribute('aria-label','Resize layer');node.append(handle);}
    if(node.dataset.dragAttached==='1')return;
    node.dataset.dragAttached='1';
+   node.style.touchAction='none';
    let start=null;
    node.addEventListener('pointerdown',event=>{
       if(event.button!==0)return;
@@ -319,6 +320,32 @@
    window.addEventListener('message',event=>{
      if(event.origin===location.origin&&event.source===window.parent&&event.data?.source==='vct-design-editor')onState(event.data);
    });
+   window.addEventListener('wheel',event=>{
+     if(!event.ctrlKey&&!event.metaKey)return;
+     event.preventDefault();
+     window.parent.postMessage({source:'vct-canvas-zoom',deltaY:event.deltaY,clientX:event.clientX,clientY:event.clientY},location.origin);
+   },{passive:false});
+   window.addEventListener('keydown',event=>{
+     if(!event.ctrlKey&&!event.metaKey)return;
+     if(event.key==='='||event.key==='+'){event.preventDefault();window.parent.postMessage({source:'vct-canvas-zoom',action:'in'},location.origin);}
+     else if(event.key==='-'||event.key==='_'){event.preventDefault();window.parent.postMessage({source:'vct-canvas-zoom',action:'out'},location.origin);}
+     else if(event.key==='0'){event.preventDefault();window.parent.postMessage({source:'vct-canvas-zoom',action:'fit'},location.origin);}
+   });
+   let lastPinchDist=0;
+   window.addEventListener('touchstart',event=>{
+     if(event.touches.length===2)lastPinchDist=Math.hypot(event.touches[0].clientX-event.touches[1].clientX,event.touches[0].clientY-event.touches[1].clientY);
+   },{passive:true});
+   window.addEventListener('touchmove',event=>{
+     if(event.touches.length===2&&lastPinchDist>0){
+       event.preventDefault();
+       const dist=Math.hypot(event.touches[0].clientX-event.touches[1].clientX,event.touches[0].clientY-event.touches[1].clientY);
+       const scaleFactor=dist/lastPinchDist;lastPinchDist=dist;
+       const clientX=(event.touches[0].clientX+event.touches[1].clientX)/2;
+       const clientY=(event.touches[0].clientY+event.touches[1].clientY)/2;
+       window.parent.postMessage({source:'vct-canvas-zoom',scaleFactor,clientX,clientY},location.origin);
+     }
+   },{passive:false});
+   window.addEventListener('touchend',()=>{lastPinchDist=0;},{passive:true});
    window.parent.postMessage({source:'vct-design-editor-ready'},location.origin);
  } else if(connected){
    const replicant=nodecg.Replicant(mode==='preview'?'showcasePreview':'showcaseProgram');
