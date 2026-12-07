@@ -2,6 +2,7 @@ import { createTenantEngine } from './tenant-engine.js';
 import {
   createAccountManager,
   createLoginLimiter,
+  generateSecret,
   makeSessionCookie,
   clearSessionCookie,
   canRoleRunRpc,
@@ -67,17 +68,11 @@ export class BroadcastHubDO {
     this.state = state;
     this.env = env;
     this.sockets = new Map(); // ws -> { pinnedGameId: string }
-    this.readyPromise = null;
+    this.authReadyPromise = null;
+    this.engineReadyPromise = null;
     this.workspaceId = 'admin';
     this.loginLimiter = createLoginLimiter();
-
-    this.auth = createAccountManager({
-      defaultUser: env?.ADMIN_USER || 'admin',
-      adminPassword: env?.ADMIN_PASSWORD || '',
-      secret: env?.AUTH_SECRET,
-      loadAccounts: async () => (await this.state.storage.get('accounts')) || [],
-      saveAccounts: async (list) => { await this.state.storage.put('accounts', list); }
-    });
+    this.auth = null;
 
     const r2Key = (relPath) => `tenants/${this.workspaceId}/${relPath}`;
 
@@ -148,14 +143,32 @@ export class BroadcastHubDO {
     });
   }
 
-  async ensureReady() {
-    if (!this.readyPromise) {
-      this.readyPromise = (async () => {
+  async ensureAuthReady() {
+    if (!this.authReadyPromise) {
+      this.authReadyPromise = (async () => {
+        let secret = this.env?.AUTH_SECRET || (await this.state.storage.get('authSecret'));
+        if (!secret) {
+          secret = generateSecret();
+          await this.state.storage.put('authSecret', secret);
+        }
+        this.auth = createAccountManager({
+          defaultUser: this.env?.ADMIN_USER || 'admin',
+          adminPassword: this.env?.ADMIN_PASSWORD || '',
+          secret,
+          loadAccounts: async () => (await this.state.storage.get('accounts')) || [],
+          saveAccounts: async (list) => { await this.state.storage.put('accounts', list); }
+        });
         await this.auth.ensureInitialized();
-        await this.engine.init();
-      })().catch((err) => { this.readyPromise = null; throw err; });
+      })().catch((err) => { this.authReadyPromise = null; throw err; });
     }
-    return this.readyPromise;
+    return this.authReadyPromise;
+  }
+
+  async ensureEngineReady() {
+    if (!this.engineReadyPromise) {
+      this.engineReadyPromise = this.engine.init().catch((err) => { this.engineReadyPromise = null; throw err; });
+    }
+    return this.engineReadyPromise;
   }
 
   async fetch(request) {
@@ -164,13 +177,17 @@ export class BroadcastHubDO {
       this.workspaceId = wsHeader;
     }
 
-    await this.ensureReady();
     const url = new URL(request.url);
     const pathname = normalizeUrlPath(url.pathname);
     const pinnedGameId = url.searchParams.get('game') || '';
     const secureCookie = isSecureRequest(request);
 
     // Auth registry endpoints (routed to the global auth DO)
+    if (pathname.startsWith('/api/auth/')) {
+      await this.ensureAuthReady();
+    } else {
+      await this.ensureEngineReady();
+    }
     if (pathname === '/api/auth/login' && request.method === 'POST') {
       const body = await request.json().catch(() => ({}));
       const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'unknown';
@@ -384,12 +401,6 @@ function forwardToTenant(tenantStub, request, pathname, workspaceId) {
 
 export default {
   async fetch(request, env) {
-    if (!env?.AUTH_SECRET) {
-      return jsonResponse({
-        error: 'Server is missing AUTH_SECRET. Configure it with: wrangler secret put AUTH_SECRET'
-      }, 503);
-    }
-
     const url = new URL(request.url);
     const pathname = normalizeUrlPath(url.pathname);
     const authStub = env.BROADCAST_HUB.get(env.BROADCAST_HUB.idFromName('global-broadcast-room'));

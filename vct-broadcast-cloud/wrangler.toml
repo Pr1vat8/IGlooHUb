@@ -5,6 +5,7 @@ compatibility_date = "2025-01-01"
 [assets]
 directory = "./public"
 binding = "ASSETS"
+run_worker_first = ["/", "/index.html", "/login.html", "/dashboard/*", "/api/*", "/asset-library/*"]
 
 # Required secrets (configure via Wrangler, never commit to wrangler.toml):
 #   npx wrangler secret put AUTH_SECRET
