@@ -26,6 +26,28 @@
 
   const clone = (val) => val === undefined ? undefined : JSON.parse(JSON.stringify(val));
 
+  function handleUnauthorized() {
+    if (overlayKey) return;
+    if (!location.pathname.includes('/graphics/')) {
+      const target = `/login.html?next=${encodeURIComponent(location.pathname + location.search)}`;
+      try {
+        if (window.top && window.top !== window) {
+          window.top.location.href = '/login.html';
+          return;
+        }
+      } catch (_) {}
+      location.href = target;
+    }
+  }
+
+  function reportError(msg) {
+    if (window.iglooUI && typeof window.iglooUI.toast === 'function') {
+      window.iglooUI.toast(msg, 'error');
+    } else {
+      console.error('[IglooHub]', msg);
+    }
+  }
+
   class CloudReplicant {
     constructor(name, opts = {}) {
       this.name = name;
@@ -48,7 +70,18 @@
           ...(overlayKey ? { 'x-igloo-key': overlayKey } : {})
         },
         body: JSON.stringify({ name: this.name, value: nextVal, gameId: pinnedGame })
-      }).catch(() => {});
+      }).then(async (res) => {
+        if (res.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          reportError(data.error || `Failed to save ${this.name}.`);
+        }
+      }).catch(() => {
+        reportError(`Network error while saving ${this.name}.`);
+      });
     }
 
     on(event, fn) {
@@ -80,7 +113,7 @@
         try {
           fn(clone(this._value), clone(prev));
         } catch (err) {
-          console.error(`[IGlooHUb Replicant:${this.name}]`, err);
+          console.error(`[IglooHub Replicant:${this.name}]`, err);
         }
       }
     }
@@ -111,6 +144,10 @@
         cache: 'no-store',
         headers: overlayKey ? { 'x-igloo-key': overlayKey } : {}
       });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       if (!res.ok) return;
       const body = await res.json();
       if (body?.state) applyStateMap(body.state);
@@ -169,14 +206,15 @@
       },
       body: JSON.stringify({ name, payload, gameId: pinnedGame })
     });
-    if (res.status === 401 && location.pathname.includes('/dashboard/') && !overlayKey) {
-      location.href = `/login.html?next=${encodeURIComponent(location.pathname + location.search)}`;
-      throw new Error('Session expired. Redirecting to login...');
+    if (res.status === 401) {
+      handleUnauthorized();
+      throw new Error('Session expired. Redirecting to sign in...');
     }
     const data = await res.json().catch(() => ({ ok: false, error: 'Network error' }));
     if (!res.ok || data.ok === false) {
       const err = new Error(data.error || `Command ${name} failed`);
       if (typeof cb === 'function') cb(err);
+      else reportError(err.message);
       throw err;
     }
     if (typeof cb === 'function') cb(null, data.result);

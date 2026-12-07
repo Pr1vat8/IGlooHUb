@@ -5,15 +5,22 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeTeam, idOk } from './engine.js';
 import { createTenantEngine } from './tenant-engine.js';
-import { createAccountManager, makeSessionCookie, clearSessionCookie, canRoleRunRpc, canRoleAccessPage } from './auth.js';
+import {
+  createAccountManager,
+  createLoginLimiter,
+  makeSessionCookie,
+  clearSessionCookie,
+  canRoleRunRpc,
+  canRoleWriteReplicant,
+  canRoleAccessPage,
+  READ_ONLY_RPCS
+} from './auth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const DATA_DIR = path.join(ROOT, 'data');
-const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
-const LEGACY_DATA_DIR = path.resolve(ROOT, '..', 'nodecg', 'bundles', 'vct-team-showcase', 'data');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -29,6 +36,25 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
   '.otf': 'font/otf'
+};
+
+const CSP_HTML = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://valorant-api.com https://media.valorant-api.com",
+  "font-src 'self' data:",
+  "connect-src 'self' ws: wss: https://valorant-api.com",
+  "frame-src 'self'",
+  "frame-ancestors 'self'",
+  "base-uri 'self'",
+  "form-action 'self'"
+].join('; ');
+
+const BASE_SEC_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'x-frame-options': 'SAMEORIGIN'
 };
 
 function atomicWriteJson(filePath, data) {
@@ -140,10 +166,17 @@ export async function createIglooServer(options = {}) {
   const accountsFile = path.join(dataRoot, 'accounts.json');
   fs.mkdirSync(dataRoot, { recursive: true });
 
+  const authSecret = options.authSecret || process.env.AUTH_SECRET || '';
+  const adminPassword = options.adminPass || process.env.ADMIN_PASSWORD || '';
+  if (!authSecret) {
+    throw new Error('AUTH_SECRET is required. Set AUTH_SECRET in the environment before starting the server.');
+  }
+
+  const loginLimiter = createLoginLimiter();
   const auth = createAccountManager({
     defaultUser: options.adminUser || process.env.ADMIN_USER || 'admin',
-    defaultPass: options.adminPass || process.env.ADMIN_PASSWORD || '12345',
-    secret: options.authSecret || process.env.AUTH_SECRET || 'igloohub-cloud-secret-2026',
+    adminPassword,
+    secret: authSecret,
     loadAccounts: async () => readJsonSafe(accountsFile, []),
     saveAccounts: async (list) => atomicWriteJson(accountsFile, list)
   });
@@ -151,14 +184,27 @@ export async function createIglooServer(options = {}) {
 
   const tenantEngines = new Map(); // tenantKey -> { engine, sockets: Map<sock, { pinnedGameId }>, dir }
 
-  async function getTenant(username) {
-    const key = String(username || 'admin').trim().toLowerCase();
+  function resolveAssetFile(tenantDir, relPath) {
+    if (!relPath || relPath.includes('..') || relPath.includes('\\')) return null;
+    const cleanRel = relPath.replace(/^\/+/, '');
+    const candidates = [
+      path.join(tenantDir, ...cleanRel.split('/')),
+      path.join(PUBLIC_DIR, 'seed-assets', ...cleanRel.split('/'))
+    ];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+    }
+    return null;
+  }
+
+  async function getTenant(workspaceId) {
+    const key = String(workspaceId || '').trim().toLowerCase();
+    if (!key) throw new Error('Workspace ID required.');
     if (tenantEngines.has(key)) return tenantEngines.get(key);
 
     const tenantDir = key === 'admin' ? dataRoot : path.join(dataRoot, 'tenants', key);
     const stateFile = path.join(tenantDir, 'state.json');
     const teamsDir = path.join(tenantDir, 'teams');
-    const legacyTeamsDir = path.join(LEGACY_DATA_DIR, 'teams');
     fs.mkdirSync(tenantDir, { recursive: true });
 
     const sockets = new Map();
@@ -169,15 +215,13 @@ export async function createIglooServer(options = {}) {
         const merged = saved ? { ...saved } : {};
         if (key === 'admin' && !options.isolatedSeed) {
           const diskTeams = readTeamsFromDir(teamsDir);
-          const legacyTeams = readTeamsFromDir(legacyTeamsDir);
           const map = new Map();
-          for (const t of legacyTeams) map.set(t.id, t);
           for (const t of diskTeams) map.set(t.id, t);
           if (merged.teamLibrary) {
             for (const t of merged.teamLibrary) if (t?.id && !map.has(t.id)) map.set(t.id, normalizeTeam(t, t.id));
           }
           if (map.size) merged.teamLibrary = Array.from(map.values());
-          const fonts = listFontsFromDirs([path.join(tenantDir, 'clients', 'fonts'), path.join(LEGACY_DATA_DIR, 'clients', 'fonts')]);
+          const fonts = listFontsFromDirs([path.join(tenantDir, 'clients', 'fonts')]);
           if (fonts.length) merged.customFonts = fonts;
         }
         return Object.keys(merged).length ? merged : null;
@@ -185,12 +229,7 @@ export async function createIglooServer(options = {}) {
       saveTenantState: async (snapshot) => {
         atomicWriteJson(stateFile, snapshot);
       },
-      reloadTeamsFromDisk: key === 'admin' && !options.isolatedSeed ? async () => {
-        const map = new Map();
-        for (const t of readTeamsFromDir(legacyTeamsDir)) map.set(t.id, t);
-        for (const t of readTeamsFromDir(teamsDir)) map.set(t.id, t);
-        return Array.from(map.values());
-      } : undefined,
+      reloadTeamsFromDisk: key === 'admin' && !options.isolatedSeed ? async () => readTeamsFromDir(teamsDir) : undefined,
       saveTeamToDisk: async (team) => {
         atomicWriteJson(path.join(teamsDir, team.id, 'team.json'), team);
       },
@@ -198,6 +237,14 @@ export async function createIglooServer(options = {}) {
         const dest = path.join(tenantDir, ...relPath.split('/'));
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.writeFileSync(dest, Buffer.from(bytes));
+      },
+      readAsset: async (relPath) => {
+        const cleanRel = String(relPath || '').replace(/^\/+/, '');
+        if (!cleanRel || cleanRel.includes('..') || cleanRel.includes('\\')) return null;
+        const filePath = path.join(tenantDir, ...cleanRel.split('/'));
+        if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return null;
+        const ext = path.extname(filePath).toLowerCase();
+        return { bytes: new Uint8Array(fs.readFileSync(filePath)), contentType: MIME_TYPES[ext] || 'application/octet-stream' };
       },
       deleteAssetPrefix: async (prefix, keepRelPath) => {
         const dirRel = path.posix.dirname(prefix);
@@ -211,10 +258,7 @@ export async function createIglooServer(options = {}) {
           }
         }
       },
-      listFonts: async () => listFontsFromDirs([
-        path.join(tenantDir, 'clients', 'fonts'),
-        ...(key === 'admin' ? [path.join(LEGACY_DATA_DIR, 'clients', 'fonts')] : [])
-      ])
+      listFonts: async () => listFontsFromDirs([path.join(tenantDir, 'clients', 'fonts')])
     });
 
     await engine.init();
@@ -245,18 +289,17 @@ export async function createIglooServer(options = {}) {
     return entry;
   }
 
-  await getTenant('admin');
-
   function sendJson(res, status, data, extraHeaders = {}) {
     res.writeHead(status, {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
+      ...BASE_SEC_HEADERS,
       ...extraHeaders
     });
     res.end(JSON.stringify(data));
   }
 
-  function readBody(req, maxBytes = 2500000) {
+  function readBody(req, maxBytes = 8 * 1024 * 1024) {
     return new Promise((resolve, reject) => {
       const chunks = [];
       let total = 0;
@@ -288,20 +331,6 @@ export async function createIglooServer(options = {}) {
     return rawPathname;
   }
 
-  function resolveAssetFile(tenantDir, relPath) {
-    if (!relPath || relPath.includes('..') || relPath.includes('\\')) return null;
-    const cleanRel = relPath.replace(/^\/+/, '');
-    const candidates = [
-      path.join(tenantDir, ...cleanRel.split('/')),
-      path.join(LEGACY_DATA_DIR, ...cleanRel.split('/')),
-      path.join(PUBLIC_DIR, 'seed-assets', ...cleanRel.split('/'))
-    ];
-    for (const candidate of candidates) {
-      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
-    }
-    return null;
-  }
-
   const server = http.createServer(async (req, res) => {
     try {
       const host = req.headers.host || 'localhost:9090';
@@ -310,16 +339,32 @@ export async function createIglooServer(options = {}) {
       const keyParam = url.searchParams.get('key') || '';
       const pinnedGameId = url.searchParams.get('game') || '';
 
+      if (pathname === '/api/health') {
+        return sendJson(res, 200, { ok: true, version: '3.0' });
+      }
+
       // Auth & Profile Endpoints
       if (pathname === '/api/auth/login' && req.method === 'POST') {
-        const body = await readBody(req);
+        const body = await readBody(req, 64 * 1024);
+        const ip = req.socket?.remoteAddress || 'local';
+        const limitKey = `${ip}:${String(body.username || '').trim().toLowerCase()}`;
+        if (loginLimiter.isBlocked(limitKey)) {
+          return sendJson(res, 429, { ok: false, error: 'Too many failed sign-in attempts. Try again in 15 minutes.' });
+        }
         const user = await auth.verifyCredentials(body.username, body.password);
-        if (!user) return sendJson(res, 401, { ok: false, error: 'Invalid username or password.' });
+        if (!user) {
+          loginLimiter.recordFailure(limitKey);
+          return sendJson(res, 401, { ok: false, error: 'Invalid username or password.' });
+        }
+        loginLimiter.reset(limitKey);
         const token = await auth.createToken(user);
-        return sendJson(res, 200, { ok: true, user, token }, { 'set-cookie': makeSessionCookie(token) });
+        const { sessionVersion: _sv, ...publicUser } = user;
+        return sendJson(res, 200, { ok: true, user: publicUser, token }, { 'set-cookie': makeSessionCookie(token) });
       }
 
       if (pathname === '/api/auth/logout' && req.method === 'POST') {
+        const user = await auth.authenticateHeaders(req.headers);
+        if (user && !user.viaKey) await auth.revokeSessions(user);
         return sendJson(res, 200, { ok: true }, { 'set-cookie': clearSessionCookie() });
       }
 
@@ -329,22 +374,29 @@ export async function createIglooServer(options = {}) {
       }
 
       if (pathname === '/api/auth/profile' && req.method === 'POST') {
-        const user = await auth.authenticateHeaders(req.headers, keyParam);
-        if (!user) return sendJson(res, 401, { error: 'Authentication required.' });
+        const user = await auth.authenticateHeaders(req.headers);
+        if (!user || user.viaKey) return sendJson(res, 401, { error: 'Authentication required.' });
         try {
-          const body = await readBody(req);
-          const updated = await auth.updateProfile(user.username, body);
-          return sendJson(res, 200, { ok: true, user: updated });
+          const body = await readBody(req, 64 * 1024);
+          const result = await auth.updateProfile(user, body);
+          const extra = {};
+          if (result.revoked) {
+            const freshToken = await auth.createToken({ ...result.user, sessionVersion: result.sessionVersion });
+            extra['set-cookie'] = makeSessionCookie(freshToken);
+          }
+          return sendJson(res, 200, { ok: true, user: result.user }, extra);
         } catch (err) {
           return sendJson(res, 400, { error: err.message });
         }
       }
 
       if (pathname === '/api/auth/regenerate-key' && req.method === 'POST') {
-        const user = await auth.authenticateHeaders(req.headers, keyParam);
-        if (!user) return sendJson(res, 401, { error: 'Authentication required.' });
+        const user = await auth.authenticateHeaders(req.headers);
+        if (!user || user.viaKey) return sendJson(res, 401, { error: 'Authentication required.' });
         try {
-          const updated = await auth.regenerateOverlayKey(user);
+          const body = await readBody(req, 16 * 1024);
+          const which = ['overlay', 'dock', 'both'].includes(body?.which) ? body.which : 'both';
+          const updated = await auth.regenerateKeys(user, which);
           return sendJson(res, 200, { ok: true, user: updated });
         } catch (err) {
           return sendJson(res, 403, { error: err.message });
@@ -352,12 +404,14 @@ export async function createIglooServer(options = {}) {
       }
 
       if (pathname === '/api/auth/accounts') {
-        const user = await auth.authenticateHeaders(req.headers, keyParam);
-        if (!user || !['admin', 'manager'].includes(user.role)) return sendJson(res, 403, { error: 'Admin or Production Manager login required.' });
+        const user = await auth.authenticateHeaders(req.headers);
+        if (!user || user.viaKey || !['admin', 'manager'].includes(user.role)) {
+          return sendJson(res, 403, { error: 'Admin or Production Manager login required.' });
+        }
         if (req.method === 'GET') return sendJson(res, 200, { accounts: await auth.listAccounts(user) });
         if (req.method === 'POST') {
           try {
-            const body = await readBody(req);
+            const body = await readBody(req, 64 * 1024);
             const created = await auth.upsertAccount(user, body);
             return sendJson(res, 200, { ok: true, account: created, accounts: await auth.listAccounts(user) });
           } catch (err) {
@@ -366,7 +420,7 @@ export async function createIglooServer(options = {}) {
         }
         if (req.method === 'DELETE') {
           try {
-            const body = await readBody(req);
+            const body = await readBody(req, 16 * 1024);
             await auth.removeAccount(user, body.username);
             return sendJson(res, 200, { ok: true, accounts: await auth.listAccounts(user) });
           } catch (err) {
@@ -375,109 +429,119 @@ export async function createIglooServer(options = {}) {
         }
       }
 
-      // Resolve tenant workspace (staff accounts share their Production Manager's isolated workspaceId!)
-      const authUser = await auth.authenticateHeaders(req.headers, keyParam);
-      const tenant = await getTenant(authUser ? (authUser.workspaceId || authUser.username) : 'admin');
+      const isProtectedHtml =
+        pathname === '/' ||
+        pathname === '/index.html' ||
+        (pathname.startsWith('/dashboard/') && pathname.endsWith('.html'));
+      const needsAuth = pathname.startsWith('/api/') || pathname.startsWith('/asset-library/') || isProtectedHtml;
+      const authUser = needsAuth ? await auth.authenticateHeaders(req.headers, keyParam) : null;
 
-      // State & vMix Feed
-      if (pathname === '/api/state' && req.method === 'GET') {
-        const st = await tenant.engine.getState(pinnedGameId);
-        return sendJson(res, 200, { ok: true, state: st });
-      }
+      // Tenant API routes — always require authentication
+      if (pathname.startsWith('/api/')) {
+        if (!authUser) {
+          return sendJson(res, 401, { ok: false, error: 'Authentication required. Sign in or supply a valid key.' });
+        }
+        const tenant = await getTenant(authUser.workspaceId || authUser.username);
 
-      if (pathname === '/api/vmix-data.json' && req.method === 'GET') {
-        const st = await tenant.engine.getState(pinnedGameId);
-        const sb = st.scoreboardDraft || {};
-        const left = st.teamLibrary.find(t => t.id === sb.leftId) || {};
-        const right = st.teamLibrary.find(t => t.id === sb.rightId) || {};
-        const keyQ = keyParam ? `?key=${encodeURIComponent(keyParam)}` : '';
-        return sendJson(res, 200, {
-          gameProfile: st.activeGameProfile?.name || 'Valorant',
-          masthead: st.activeGameProfile?.masthead || 'VALORANT MOBILE',
-          stage: sb.stage,
-          bestOf: `BO${sb.bestOf || 3}`,
-          gameNumber: `${st.activeGameProfile?.gameLabel || 'GAME'} ${sb.mapNumber || 1}`,
-          mapName: sb.mapName,
-          gameTime: sb.roundTime,
-          leftTeamName: left.name || '',
-          leftTeamAbbr: left.abbreviation || '',
-          leftTeamLogo: left.logo ? `http://${host}/asset-library/${left.logo}${keyQ}` : '',
-          leftGameScore: sb.leftScore ?? 0,
-          leftSeriesScore: sb.leftSeries ?? 0,
-          rightTeamName: right.name || '',
-          rightTeamAbbr: right.abbreviation || '',
-          rightTeamLogo: right.logo ? `http://${host}/asset-library/${right.logo}${keyQ}` : '',
-          rightGameScore: sb.rightScore ?? 0,
-          rightSeriesScore: sb.rightSeries ?? 0
-        });
-      }
+        if (pathname === '/api/state' && req.method === 'GET') {
+          const st = await tenant.engine.getState(pinnedGameId);
+          return sendJson(res, 200, { ok: true, state: st });
+        }
 
-      // RPC & Replicant mutations
-      if (pathname === '/api/rpc' && req.method === 'POST') {
-        const body = await readBody(req);
-        const readOnly = new Set(['listCustomFonts', 'getLayout', 'getVictoryLayout', 'scoreboardGetLayout', 'scoreboardGetTemplate', 'listGameProfiles']);
-        if (!readOnly.has(body.name)) {
-          if (!authUser) {
-            return sendJson(res, 401, { ok: false, error: 'Authentication required. Please sign in.' });
-          }
+        if (pathname === '/api/vmix-data.json' && req.method === 'GET') {
+          const st = await tenant.engine.getState(pinnedGameId);
+          const sb = st.scoreboardDraft || {};
+          const left = st.teamLibrary.find(t => t.id === sb.leftId) || {};
+          const right = st.teamLibrary.find(t => t.id === sb.rightId) || {};
+          const keyQ = keyParam ? `?key=${encodeURIComponent(keyParam)}` : '';
+          return sendJson(res, 200, {
+            gameProfile: st.activeGameProfile?.name || 'Valorant',
+            masthead: st.activeGameProfile?.masthead || 'VALORANT MOBILE',
+            stage: sb.stage,
+            bestOf: `BO${sb.bestOf || 3}`,
+            gameNumber: `${st.activeGameProfile?.gameLabel || 'GAME'} ${sb.mapNumber || 1}`,
+            mapName: sb.mapName,
+            gameTime: sb.roundTime,
+            leftTeamName: left.name || '',
+            leftTeamAbbr: left.abbreviation || '',
+            leftTeamLogo: left.logo ? `http://${host}/asset-library/${left.logo}${keyQ}` : '',
+            leftGameScore: sb.leftScore ?? 0,
+            leftSeriesScore: sb.leftSeries ?? 0,
+            rightTeamName: right.name || '',
+            rightTeamAbbr: right.abbreviation || '',
+            rightTeamLogo: right.logo ? `http://${host}/asset-library/${right.logo}${keyQ}` : '',
+            rightGameScore: sb.rightScore ?? 0,
+            rightSeriesScore: sb.rightSeries ?? 0
+          });
+        }
+
+        if (pathname === '/api/rpc' && req.method === 'POST') {
+          const body = await readBody(req);
           if (!canRoleRunRpc(authUser.role, body.name)) {
             return sendJson(res, 403, { ok: false, error: `Permission denied: role "${authUser.role}" cannot run "${body.name}".` });
           }
+          if (authUser.role === 'overlay' && !READ_ONLY_RPCS.has(body.name)) {
+            return sendJson(res, 403, { ok: false, error: 'Overlay keys are read-only.' });
+          }
+          try {
+            const result = await tenant.engine.rpc(body.name, body.payload || {}, pinnedGameId || body.gameId || '');
+            return sendJson(res, 200, { ok: true, result });
+          } catch (err) {
+            return sendJson(res, 400, { ok: false, error: err.message || String(err) });
+          }
         }
-        try {
-          const result = await tenant.engine.rpc(body.name, body.payload || {}, pinnedGameId || body.gameId || '');
-          return sendJson(res, 200, { ok: true, result });
-        } catch (err) {
-          return sendJson(res, 400, { ok: false, error: err.message || String(err) });
+
+        if (pathname === '/api/replicant' && req.method === 'POST') {
+          if (!canRoleWriteReplicant(authUser.role)) {
+            return sendJson(res, 403, { ok: false, error: 'Permission denied.' });
+          }
+          try {
+            const body = await readBody(req);
+            const value = await tenant.engine.setReplicant(body.name, body.value, pinnedGameId || body.gameId || '');
+            return sendJson(res, 200, { ok: true, value });
+          } catch (err) {
+            return sendJson(res, 400, { ok: false, error: err.message || String(err) });
+          }
         }
+
+        return sendJson(res, 404, { error: 'Not found' });
       }
 
-      if (pathname === '/api/replicant' && req.method === 'POST') {
-        if (!authUser) return sendJson(res, 401, { ok: false, error: 'Authentication required.' });
-        if (!['admin', 'manager', 'editor', 'controller'].includes(authUser.role)) {
-          return sendJson(res, 403, { ok: false, error: 'Permission denied.' });
-        }
-        try {
-          const body = await readBody(req);
-          const value = await tenant.engine.setReplicant(body.name, body.value, pinnedGameId || body.gameId || '');
-          return sendJson(res, 200, { ok: true, value });
-        } catch (err) {
-          return sendJson(res, 400, { ok: false, error: err.message || String(err) });
-        }
-      }
-
-      // Asset Library
+      // Asset Library (tenant-isolated, auth required)
       if (pathname.startsWith('/asset-library/')) {
+        if (!authUser) {
+          res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8', ...BASE_SEC_HEADERS });
+          res.end('Authentication required');
+          return;
+        }
+        const tenant = await getTenant(authUser.workspaceId || authUser.username);
         const rel = decodeURIComponent(pathname.slice('/asset-library/'.length));
         const filePath = resolveAssetFile(tenant.dir, rel);
         if (!filePath) {
-          res.writeHead(404);
+          res.writeHead(404, BASE_SEC_HEADERS);
           res.end('Asset not found');
           return;
         }
         const ext = path.extname(filePath).toLowerCase();
         res.writeHead(200, {
           'content-type': MIME_TYPES[ext] || 'application/octet-stream',
-          'cache-control': 'public, max-age=31536000, immutable'
+          'cache-control': 'public, max-age=31536000, immutable',
+          ...BASE_SEC_HEADERS
         });
         fs.createReadStream(filePath).pipe(res);
         return;
       }
 
       // Protect dashboard & hub HTML pages with auth + role permissions
-      const isProtectedHtml =
-        pathname === '/' ||
-        pathname === '/index.html' ||
-        (pathname.startsWith('/dashboard/') && pathname.endsWith('.html'));
       if (isProtectedHtml) {
         if (!authUser) {
           const nextParam = encodeURIComponent(pathname + url.search);
-          res.writeHead(302, { location: `/login.html?next=${nextParam}` });
+          res.writeHead(302, { location: `/login.html?next=${nextParam}`, ...BASE_SEC_HEADERS });
           res.end();
           return;
         }
         if (!canRoleAccessPage(authUser.role, pathname)) {
-          res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+          res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', ...BASE_SEC_HEADERS });
           res.end(`Access denied for role "${authUser.role}".`);
           return;
         }
@@ -486,22 +550,25 @@ export async function createIglooServer(options = {}) {
       // Static files from public/
       const targetRel = pathname === '/' ? '/index.html' : pathname;
       if (targetRel.includes('..')) {
-        res.writeHead(400);
+        res.writeHead(400, BASE_SEC_HEADERS);
         res.end('Bad path');
         return;
       }
       const staticFile = path.join(PUBLIC_DIR, ...targetRel.split('/').filter(Boolean));
       if (fs.existsSync(staticFile) && fs.statSync(staticFile).isFile()) {
         const ext = path.extname(staticFile).toLowerCase();
+        const isHtml = ext === '.html';
         res.writeHead(200, {
           'content-type': MIME_TYPES[ext] || 'application/octet-stream',
-          'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=3600'
+          'cache-control': isHtml ? 'no-cache' : 'public, max-age=3600',
+          ...BASE_SEC_HEADERS,
+          ...(isHtml ? { 'content-security-policy': CSP_HTML } : {})
         });
         fs.createReadStream(staticFile).pipe(res);
         return;
       }
 
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', ...BASE_SEC_HEADERS });
       res.end('Not found');
     } catch (err) {
       sendJson(res, 500, { error: err.message || 'Internal Server Error' });
@@ -521,7 +588,12 @@ export async function createIglooServer(options = {}) {
       const keyParam = url.searchParams.get('key') || '';
       const pinnedGameId = url.searchParams.get('game') || '';
       const authUser = await auth.authenticateHeaders(req.headers, keyParam);
-      const tenant = await getTenant(authUser ? (authUser.workspaceId || authUser.username) : 'admin');
+      if (!authUser) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      const tenant = await getTenant(authUser.workspaceId || authUser.username);
 
       const accept = crypto
         .createHash('sha1')
@@ -538,7 +610,13 @@ export async function createIglooServer(options = {}) {
       socket.write(encodeWsFrame(JSON.stringify({ type: 'init', data: initial })));
 
       let buffer = Buffer.alloc(0);
+      const MAX_WS_BUFFER = 64 * 1024;
       socket.on('data', (chunk) => {
+        if (buffer.length + chunk.length > MAX_WS_BUFFER) {
+          tenant.sockets.delete(socket);
+          socket.destroy();
+          return;
+        }
         buffer = Buffer.concat([buffer, chunk]);
         buffer = decodeWsFrames(
           buffer,
@@ -567,10 +645,14 @@ export async function createIglooServer(options = {}) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   const port = Number(process.env.PORT) || 9090;
+  const host = process.env.HOST || '127.0.0.1';
   createIglooServer().then(({ server }) => {
-    server.listen(port, '0.0.0.0', () => {
-      console.log(`[IGlooHUb Cloud Broadcast] Standalone server running on http://localhost:${port}`);
-      console.log(`[IGlooHUb Cloud Broadcast] Login with username: admin | password: 12345`);
+    server.listen(port, host, () => {
+      console.log(`[IglooHub] Standalone server running on http://${host}:${port}`);
     });
+  }).catch((err) => {
+    console.error(`[IglooHub] Startup error: ${err.message}`);
+    console.error('Set AUTH_SECRET and ADMIN_PASSWORD environment variables (e.g. AUTH_SECRET=... ADMIN_PASSWORD=...).');
+    process.exit(1);
   });
 }

@@ -12,8 +12,9 @@
    - Ensure the target directory under `D:\DevTools\gemini` exists before downloading or extracting any files.
    - When configuring tools (e.g., npm/pnpm cache, temp folders, downloaded assets), explicitly point them to subdirectories within `D:\DevTools\gemini`.
 
-3. **Protected Project Directories**
+3. **Protected Project Directories & Cloud-First Updates**
    - Do not modify `scoresight (OBS DONT TOUCH)` unless explicitly instructed by the user.
+   - Always update the cloud version/server (`vct-broadcast-cloud/`) and keep the deployed Cloudflare Workers build in sync when making UI or feature changes.
 
 4. **Broadcast Stability, Performance & Ultra-Low RAM Usage (Critical)**
    - Follow all rules in [PERFORMANCE_AGENT.md](file:///d:/Documents/NODECS%20TEST/PERFORMANCE_AGENT.md):

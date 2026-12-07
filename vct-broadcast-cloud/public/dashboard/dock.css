@@ -1,6 +1,6 @@
-:root{--bg:#0d121a;--panel:#141c28;--line:#253347;--ink:#eef3fb;--muted:#8fa3bd;--accent:#ff4655;--ok:#30d18c;--danger:#dc3545}
+:root{--bg:var(--ig-bg,#0b1017);--panel:var(--ig-panel,#151f2e);--line:var(--ig-border,#243349);--ink:var(--ig-text,#eef3fb);--muted:var(--ig-muted,#93a4bc);--accent:var(--ig-accent,#ff4655);--ok:var(--ig-ok,#30d18c);--danger:var(--ig-danger,#f04b5a)}
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:12.5px/1.35 Inter,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:12.5px/1.35 var(--ig-font,Inter,"Segoe UI",Roboto,Arial,sans-serif);overflow-x:clip;-webkit-text-size-adjust:100%}
 main{padding:10px;display:flex;flex-direction:column;gap:10px;max-width:560px;margin:0 auto}
 header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:6px 2px;border-bottom:1px solid var(--line)}
 .dock-eyebrow{font-size:10px;font-weight:800;letter-spacing:1.2px;color:var(--accent);text-transform:uppercase}

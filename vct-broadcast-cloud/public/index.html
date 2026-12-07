@@ -3,394 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>IGlooHUb — Cloud Broadcast Production Suite</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #0b1017;
-      --bar: #111824;
-      --panel: #151f2e;
-      --line: #243349;
-      --text: #eef3fb;
-      --muted: #94a5bd;
-      --accent: #ff4655;
-      --gold: #f6c453;
-      --cyan: #34b9df;
-      --ok: #30d18c;
-    }
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      width: 100%;
-      max-width: 100%;
-      height: 100%;
-      background: var(--bg);
-      color: var(--text);
-      font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif;
-      overflow: hidden;
-      -webkit-text-size-adjust: 100%;
-    }
-    .shell {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
-      width: 100%;
-      max-width: 100vw;
-      height: 100vh;
-      height: 100dvh;
-      overflow: hidden;
-    }
-    .hub-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px 12px;
-      padding: 8px 14px;
-      min-height: 56px;
-      width: 100%;
-      max-width: 100%;
-      min-width: 0;
-      background: var(--bar);
-      border-bottom: 1px solid var(--line);
-      flex-wrap: nowrap;
-    }
-    .left-cluster {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .brand-icon {
-      width: 30px;
-      height: 30px;
-      border-radius: 6px;
-      background: var(--accent);
-      color: #fff;
-      font-weight: 900;
-      font-size: 14px;
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
-    }
-    .brand-title {
-      font-weight: 800;
-      font-size: 15px;
-      letter-spacing: .3px;
-    }
-    .game-switcher {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      background: #0c121b;
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      padding: 4px 8px;
-      max-width: 100%;
-    }
-    .game-switcher span {
-      font-size: 11px;
-      font-weight: 800;
-      color: var(--gold);
-      letter-spacing: .6px;
-    }
-    .game-switcher select {
-      background: transparent;
-      border: 0;
-      color: var(--text);
-      font-size: 12.5px;
-      font-weight: 700;
-      cursor: pointer;
-      outline: none;
-      max-width: 170px;
-    }
-    .game-switcher select option { background: #111824; color: #fff; }
-    .tabs {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      min-width: 0;
-      flex: 1 1 auto;
-      overflow-x: auto;
-      scrollbar-width: thin;
-      scrollbar-color: var(--line) transparent;
-      -webkit-overflow-scrolling: touch;
-      padding-bottom: 2px;
-    }
-    .tab-group-sep {
-      width: 1px;
-      height: 18px;
-      background: var(--line);
-      margin: 0 4px;
-      flex-shrink: 0;
-    }
-    .tab-btn {
-      height: 34px;
-      padding: 0 10px;
-      border-radius: 6px;
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .tab-btn:hover { color: var(--text); background: rgba(255,255,255,.04); }
-    .tab-btn.active {
-      color: #fff;
-      background: color-mix(in srgb, var(--accent) 20%, transparent);
-      border-color: color-mix(in srgb, var(--accent) 60%, transparent);
-    }
-    .user-area {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .user-pill {
-      font-size: 12px;
-      color: var(--ok);
-      font-weight: 700;
-      background: rgba(48,209,140,.12);
-      border: 1px solid rgba(48,209,140,.35);
-      padding: 5px 10px;
-      border-radius: 999px;
-      cursor: pointer;
-      max-width: 220px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .logout-btn {
-      height: 32px;
-      padding: 0 10px;
-      border-radius: 6px;
-      border: 1px solid var(--line);
-      background: #0d131d;
-      color: var(--text);
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .logout-btn:hover { border-color: var(--accent); }
-    .workspace {
-      width: 100%;
-      max-width: 100%;
-      min-width: 0;
-      height: 100%;
-      min-height: 0;
-      position: relative;
-      overflow: hidden;
-    }
-    iframe#activeToolFrame {
-      width: 100%;
-      max-width: 100%;
-      min-width: 0;
-      height: 100%;
-      border: 0;
-      display: block;
-      background: var(--bg);
-    }
-    .hub-panel {
-      display: none;
-      height: 100%;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      padding: 20px;
-    }
-    .hub-container {
-      max-width: 1200px;
-      margin: 0 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-    }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-      gap: 16px;
-    }
-    .game-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-      gap: 14px;
-    }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      padding: 18px;
-      min-width: 0;
-    }
-    .card h2 { margin: 0 0 6px; font-size: clamp(15px, 2vw, 16px); }
-    .card h3 { margin: 0 0 6px; font-size: 14.5px; }
-    .card p { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
-    .game-card {
-      background: #101825;
-      border: 1px solid var(--line);
-      border-top: 3px solid var(--card-accent, var(--accent));
-      border-radius: 8px;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      min-width: 0;
-    }
-    .game-card.is-active {
-      border-color: var(--card-accent, var(--accent));
-      box-shadow: 0 0 0 1px color-mix(in srgb, var(--card-accent, var(--accent)) 45%, transparent);
-    }
-    .game-card-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .pill {
-      font-size: 10.5px;
-      font-weight: 800;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: rgba(255,255,255,.08);
-      color: var(--muted);
-    }
-    .pill.active { background: rgba(48,209,140,.16); color: var(--ok); }
-    .meta-tags {
-      font-size: 11.5px;
-      color: var(--muted);
-      line-height: 1.4;
-      overflow-wrap: anywhere;
-    }
-    .url-box {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      background: #0b1017;
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      padding: 7px 10px;
-      margin-bottom: 8px;
-      font-family: ui-monospace, Consolas, monospace;
-      font-size: 11.5px;
-      color: #cfe0f8;
-      min-width: 0;
-    }
-    .url-box > span {
-      min-width: 0;
-      flex: 1 1 auto;
-      overflow-x: auto;
-      white-space: nowrap;
-      scrollbar-width: thin;
-    }
-    .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
-    .btn {
-      min-height: 34px;
-      padding: 6px 11px;
-      border-radius: 6px;
-      border: 1px solid var(--line);
-      background: #1a2638;
-      color: #fff;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .btn:hover { border-color: var(--accent); }
-    .btn.primary { background: var(--accent); border-color: transparent; }
-    .btn.gold { background: #3b2f13; border-color: #f6c453; color: #ffe7a3; }
-    .btn.danger { background: rgba(255,70,85,.14); border-color: rgba(255,70,85,.45); color: #ffb3bc; }
-    .form-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
-      gap: 10px;
-      margin-top: 8px;
-    }
-    .field-wide { grid-column: 1 / -1; }
-    label.field {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      font-size: 11.5px;
-      font-weight: 700;
-      color: #c8d5e8;
-      min-width: 0;
-    }
-    label.field input, label.field select {
-      height: 38px;
-      padding: 0 10px;
-      border-radius: 6px;
-      border: 1px solid var(--line);
-      background: #0c121b;
-      color: var(--text);
-      font-size: 13px;
-      width: 100%;
-      min-width: 0;
-    }
-    .account-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 10px;
-      padding: 10px 12px;
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      background: #0c121b;
-      margin-bottom: 8px;
-    }
-    .account-row > span {
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-    .status-msg { font-size: 12px; color: var(--ok); margin-top: 8px; min-height: 16px; }
-
-    /* Flexible wrapping header for smaller screens and zoomed viewports */
-    @media (max-width: 1140px) {
-      .hub-bar {
-        flex-wrap: wrap;
-        padding: 8px 12px 6px;
-        gap: 6px 10px;
-      }
-      .tabs {
-        order: 3;
-        flex: 1 0 100%;
-        border-top: 1px solid var(--line);
-        padding-top: 6px;
-      }
-    }
-    @media (max-width: 640px) {
-      .hub-bar { padding: 6px 10px; gap: 6px; }
-      .left-cluster { gap: 6px; min-width: 0; flex: 1 1 auto; }
-      .brand-title { display: none; }
-      .game-switcher span { display: none; }
-      .game-switcher { padding: 3px 6px; min-width: 0; }
-      .game-switcher select { max-width: 130px; font-size: 12px; }
-      .user-pill { max-width: 120px; padding: 4px 8px; font-size: 11px; }
-      .logout-btn { height: 30px; padding: 0 8px; font-size: 11px; }
-      .tab-btn { height: 36px; padding: 0 10px; font-size: 12px; }
-      .hub-panel { padding: 12px; }
-      .card { padding: 14px; }
-      .url-box { flex-wrap: wrap; }
-      .url-box .btn { width: 100%; }
-    }
-    @media (pointer: coarse) {
-      .tab-btn, .btn, .logout-btn { min-height: 38px; }
-      label.field input, label.field select { height: 42px; font-size: 16px; }
-    }
-  </style>
+  <title>IglooHub — Broadcast Production Suite</title>
+  <link rel="stylesheet" href="/css/igloo.css?v=3">
+  <link rel="stylesheet" href="/css/hub.css?v=3">
 </head>
 <body>
   <div class="shell">
@@ -398,7 +13,7 @@
       <div class="left-cluster">
         <div class="brand">
           <div class="brand-icon">IG</div>
-          <span class="brand-title">IGlooHUb</span>
+          <span class="brand-title">IglooHub</span>
         </div>
         <div class="game-switcher" title="Switch your active Game Profile">
           <span>GAME</span>
@@ -406,561 +21,274 @@
         </div>
       </div>
 
-      <nav class="tabs" aria-label="Broadcast workspace tabs">
-        <button class="tab-btn active" data-roles="admin,manager,controller" data-src="/dashboard/control.html">Showcase Control</button>
-        <button class="tab-btn" data-roles="admin,manager,controller" data-src="/dashboard/scoreboard-control.html">Top Scoreboard</button>
-        <button class="tab-btn" data-roles="admin,manager,controller" data-src="/dashboard/dock.html">OBS Dock</button>
-        <span class="tab-group-sep" data-roles="admin,manager"></span>
-        <button class="tab-btn" data-roles="admin,manager,editor" data-src="/dashboard/victory-editor.html">🏆 Victory Designer</button>
-        <button class="tab-btn" data-roles="admin,manager,editor" data-src="/dashboard/editor.html">Showcase Designer</button>
-        <button class="tab-btn" data-roles="admin,manager,editor" data-src="/dashboard/scoreboard-editor.html">Scoreboard Designer</button>
-        <span class="tab-group-sep" data-roles="admin,manager"></span>
-        <button class="tab-btn" data-roles="admin,manager,data_manager" data-src="/dashboard/library.html">Team Library</button>
-        <button class="tab-btn" data-roles="admin,manager,editor,controller,data_manager" data-panel="games">🎮 Games &amp; OBS Docks</button>
-        <button class="tab-btn" data-roles="admin,manager,editor,controller,data_manager" data-panel="account">👤 Profile &amp; Staff</button>
+      <nav class="tabs" aria-label="Broadcast workspace navigation">
+        <div class="nav-group" data-group-roles="admin,manager,controller">
+          <span class="nav-group-label">Live</span>
+          <button type="button" class="tab-btn" data-route="live/showcase" data-roles="admin,manager,controller" data-src="/dashboard/control.html">Showcase</button>
+          <button type="button" class="tab-btn" data-route="live/scoreboard" data-roles="admin,manager,controller" data-src="/dashboard/scoreboard-control.html">Scoreboard</button>
+          <button type="button" class="tab-btn" data-route="live/dock" data-roles="admin,manager,controller" data-src="/dashboard/dock.html">Dock</button>
+        </div>
+
+        <div class="nav-group" data-group-roles="admin,manager,editor">
+          <span class="nav-group-label">Design</span>
+          <button type="button" class="tab-btn" data-route="design/showcase" data-roles="admin,manager,editor" data-src="/dashboard/editor.html">Showcase</button>
+          <button type="button" class="tab-btn" data-route="design/victory" data-roles="admin,manager,editor" data-src="/dashboard/victory-editor.html">Victory</button>
+          <button type="button" class="tab-btn" data-route="design/scoreboard" data-roles="admin,manager,editor" data-src="/dashboard/scoreboard-editor.html">Scoreboard</button>
+        </div>
+
+        <div class="nav-group" data-group-roles="admin,manager,editor,controller,data_manager">
+          <span class="nav-group-label">Workspace</span>
+          <button type="button" class="tab-btn" data-route="workspace/teams" data-roles="admin,manager,data_manager" data-src="/dashboard/library.html">Teams</button>
+          <button type="button" class="tab-btn" data-route="workspace/games" data-roles="admin,manager,editor,controller,data_manager" data-panel="games">Games</button>
+          <button type="button" class="tab-btn" data-route="workspace/links" data-roles="admin,manager,editor,controller,data_manager" data-panel="links">OBS Links</button>
+          <button type="button" class="tab-btn" data-route="workspace/staff" data-roles="admin,manager,editor,controller,data_manager" data-panel="staff">Staff</button>
+          <button type="button" class="tab-btn" data-route="workspace/backup" data-roles="admin,manager" data-panel="backup">Backup</button>
+        </div>
       </nav>
 
       <div class="user-area">
-        <button class="user-pill" id="currentUser" type="button" title="Open Profile & Accounts">● admin</button>
-        <button class="logout-btn" id="logoutBtn" type="button">Sign Out</button>
+        <button class="user-pill" id="currentUser" type="button" title="Open Profile &amp; Staff">Loading...</button>
+        <button class="ig-btn ig-btn-ghost ig-btn-sm" id="logoutBtn" type="button">Sign Out</button>
       </div>
     </header>
 
     <main class="workspace">
       <!-- Single lazy iframe loads only 1 tool at a time for ultra-low RAM -->
-      <iframe id="activeToolFrame" title="Active broadcast workspace" src="/dashboard/control.html"></iframe>
+      <iframe id="activeToolFrame" title="Active broadcast workspace" hidden></iframe>
 
-      <!-- Streamlined Game Profiles & Per-Game OBS Dock URLs -->
-      <section class="hub-panel" id="gamesPanel">
+      <!-- Game Profiles Panel -->
+      <section class="hub-panel" id="gamesPanel" hidden>
         <div class="hub-container">
-          <div class="card">
-            <h2>Your Game Profiles &amp; Dedicated OBS Custom Browser Docks</h2>
-            <p>Each Game Profile isolates its own <strong>Team Library</strong>, <strong>Map Pool</strong>, <strong>Scoreboard</strong>, and <strong>Showcase / Victory Designs</strong>. Copy the dedicated <strong>OBS Dock Controller URL</strong> for any game to control it directly inside OBS Studio (<em>Docks → Custom Browser Docks</em>) without needing to log in.</p>
+          <div class="ig-card checklist-card" id="onboardingCard" hidden>
+            <div class="ig-card-head">
+              <div>
+                <h2>Quick Start Checklist</h2>
+                <p class="ig-muted">Three steps to get your broadcast graphics live in OBS or vMix.</p>
+              </div>
+              <button type="button" class="ig-btn ig-btn-ghost ig-btn-sm" id="dismissChecklistBtn">Dismiss</button>
+            </div>
+            <div class="checklist-items" id="checklistItems"></div>
+          </div>
+
+          <div class="ig-card">
+            <div class="ig-card-head">
+              <div>
+                <h2>Game Profiles</h2>
+                <p class="ig-muted">Each game profile keeps its own teams, map pool, scoreboard, and showcase designs isolated.</p>
+              </div>
+            </div>
             <div class="game-grid" id="gameCards"></div>
           </div>
 
-          <div class="card">
+          <div class="ig-card">
             <h2>Create or Customize a Game Profile</h2>
-            <p>Add a new esports title or customize an existing game's broadcast masthead, maps, and player roles.</p>
+            <p class="ig-muted">Add a new title or edit an existing game's masthead, maps, and player roles.</p>
             <form id="gameProfileForm">
               <div class="form-grid">
-                <label class="field">Game ID (lowercase)
-                  <input id="gpId" placeholder="e.g. pubgm" maxlength="32" required>
+                <label class="ig-field">Game ID (lowercase)
+                  <input id="gpId" class="ig-input" placeholder="e.g. pubgm" maxlength="32" required>
                 </label>
-                <label class="field">Display Name
-                  <input id="gpName" placeholder="e.g. PUBG Mobile" maxlength="48" required>
+                <label class="ig-field">Display Name
+                  <input id="gpName" class="ig-input" placeholder="e.g. PUBG Mobile" maxlength="48" required>
                 </label>
-                <label class="field">Broadcast Masthead Title
-                  <input id="gpMasthead" placeholder="e.g. PUBG MOBILE PRO" maxlength="40" required>
+                <label class="ig-field">Broadcast Masthead Title
+                  <input id="gpMasthead" class="ig-input" placeholder="e.g. PUBG MOBILE PRO" maxlength="40" required>
                 </label>
-                <label class="field">Match Label (GAME or MAP)
-                  <input id="gpLabel" value="GAME" maxlength="12">
+                <label class="ig-field">Match Label (GAME or MAP)
+                  <input id="gpLabel" class="ig-input" value="GAME" maxlength="12">
                 </label>
-                <label class="field">Accent Color
-                  <input id="gpAccent" type="color" value="#ff4655" style="padding:3px">
+                <label class="ig-field">Accent Color
+                  <input id="gpAccent" class="ig-input ig-input-color" type="color" value="#ff4655">
                 </label>
-                <label class="field">Default Roles (comma-separated)
-                  <input id="gpRoles" placeholder="IGL, FRAGGER, SUPPORT, SCOUT, FLEX">
+                <label class="ig-field">Default Roles (comma-separated)
+                  <input id="gpRoles" class="ig-input" placeholder="IGL, FRAGGER, SUPPORT, SCOUT, FLEX">
                 </label>
-                <label class="field field-wide">Map / Mode Pool (comma-separated)
-                  <input id="gpMaps" placeholder="ERANGEL, MIRAMAR, SANHOK, VIKENDI">
+                <label class="ig-field field-wide">Map / Mode Pool (comma-separated)
+                  <input id="gpMaps" class="ig-input" placeholder="ERANGEL, MIRAMAR, SANHOK, VIKENDI">
                 </label>
               </div>
-              <div class="btn-row" style="margin-top:12px">
-                <button type="submit" class="btn primary">Save Game Profile</button>
+              <div class="btn-row mt-md">
+                <button type="submit" class="ig-btn ig-btn-primary">Save Game Profile</button>
               </div>
-              <div id="gpStatus" class="status-msg"></div>
+              <div id="gpStatus" class="status-msg" role="status"></div>
             </form>
           </div>
         </div>
       </section>
 
-      <!-- Account Profile, Private Overlay Key & Admin User Management -->
-      <section class="hub-panel" id="accountPanel">
+      <!-- OBS & vMix Links Panel -->
+      <section class="hub-panel" id="linksPanel" hidden>
         <div class="hub-container">
-          <div class="grid-2">
-            <div class="card">
-              <h2>My Account Profile</h2>
-              <p>Your account has its own isolated multi-tenant workspace, teams, game profiles, and private OBS/vMix key.</p>
-              <form id="profileForm">
-                <div class="form-grid">
-                  <label class="field">Username
-                    <input id="profUser" disabled>
-                  </label>
-                  <label class="field">Studio / Display Name
-                    <input id="profDisplay" maxlength="48" required>
-                  </label>
-                  <label class="field">New Password (leave blank to keep)
-                    <input id="profPass" type="password" placeholder="••••••••">
-                  </label>
-                </div>
-                <div class="btn-row" style="margin-top:12px">
-                  <button type="submit" class="btn primary">Save Profile</button>
-                </div>
-                <div id="profStatus" class="status-msg"></div>
-              </form>
+          <div class="ig-card">
+            <div class="ig-card-head">
+              <div>
+                <h2>OBS &amp; vMix Links</h2>
+                <p class="ig-muted">Copy these URLs into OBS Studio or vMix for the active game (<strong id="linksActiveGameName">—</strong>). Overlay links use a read-only key and cannot modify settings or accounts.</p>
+              </div>
             </div>
 
-            <div class="card">
-              <h2>Private OBS &amp; vMix URLs (Active Game)</h2>
-              <p>These URLs include your account's secret <strong>Overlay Key</strong> so OBS Browser Sources, OBS Docks, and vMix connect directly to your workspace without a login prompt.</p>
-              <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:4px">OBS Custom Browser Dock Controller (Active Game)</label>
-              <div class="url-box"><span id="dockUrl"></span><button class="btn" data-copy="dockUrl">Copy</button></div>
-              <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:4px">60 FPS Team Showcase &amp; Victory Overlay (1920×1080)</label>
-              <div class="url-box"><span id="showcaseUrl"></span><button class="btn" data-copy="showcaseUrl">Copy</button></div>
-              <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:4px">60 FPS Top Scoreboard Overlay (1920×1080)</label>
-              <div class="url-box"><span id="scoreboardUrl"></span><button class="btn" data-copy="scoreboardUrl">Copy</button></div>
-              <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:4px">vMix GT Title Designer Live JSON Feed</label>
-              <div class="url-box"><span id="vmixUrl"></span><button class="btn" data-copy="vmixUrl">Copy</button></div>
-              <div class="btn-row" style="margin-top:10px">
-                <button id="regenKeyBtn" type="button" class="btn danger">Regenerate Secret Overlay Key</button>
+            <div class="url-card-grid">
+              <div class="url-card">
+                <div class="url-card-top">
+                  <h3>Showcase &amp; Victory Overlay</h3>
+                  <span class="ig-badge ig-badge-ok">Read-only key</span>
+                </div>
+                <p class="url-card-desc">Add as a 1920×1080 Browser Source for team intros, game win, and series win graphics.</p>
+                <div class="url-box">
+                  <span id="showcaseUrl"></span>
+                  <button type="button" class="ig-btn ig-btn-sm" data-copy="showcaseUrl">Copy</button>
+                </div>
               </div>
-              <div id="keyStatus" class="status-msg"></div>
+
+              <div class="url-card">
+                <div class="url-card-top">
+                  <h3>Top Scoreboard Overlay</h3>
+                  <span class="ig-badge ig-badge-ok">Read-only key</span>
+                </div>
+                <p class="url-card-desc">Add as a 1920×1080 Browser Source for the live match scorebar and sponsor strip.</p>
+                <div class="url-box">
+                  <span id="scoreboardUrl"></span>
+                  <button type="button" class="ig-btn ig-btn-sm" data-copy="scoreboardUrl">Copy</button>
+                </div>
+              </div>
+
+              <div class="url-card">
+                <div class="url-card-top">
+                  <h3>vMix Live JSON Feed</h3>
+                  <span class="ig-badge ig-badge-ok">Read-only key</span>
+                </div>
+                <p class="url-card-desc">Connect to vMix Data Sources to drive GT Title Designer templates automatically.</p>
+                <div class="url-box">
+                  <span id="vmixUrl"></span>
+                  <button type="button" class="ig-btn ig-btn-sm" data-copy="vmixUrl">Copy</button>
+                </div>
+              </div>
+
+              <div class="url-card" id="dockUrlCard">
+                <div class="url-card-top">
+                  <h3>OBS Custom Browser Dock</h3>
+                  <span class="ig-badge ig-badge-warn">Controller key</span>
+                </div>
+                <p class="url-card-desc">Paste into OBS Studio (Docks → Custom Browser Docks) to control scores and overlays live.</p>
+                <div class="url-box">
+                  <span id="dockUrl"></span>
+                  <button type="button" class="ig-btn ig-btn-sm ig-btn-gold" data-copy="dockUrl">Copy</button>
+                </div>
+              </div>
             </div>
+
+            <div class="btn-row mt-md" id="keyRotationRow" hidden>
+              <button id="regenOverlayKeyBtn" type="button" class="ig-btn ig-btn-danger">Rotate Read-Only Overlay Key</button>
+              <button id="regenDockKeyBtn" type="button" class="ig-btn ig-btn-danger">Rotate Controller Dock Key</button>
+            </div>
+            <div id="keyStatus" class="status-msg" role="status"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Profile & Staff Panel -->
+      <section class="hub-panel" id="staffPanel" hidden>
+        <div class="hub-container">
+          <div class="ig-card">
+            <h2>My Profile</h2>
+            <p class="ig-muted">Update your studio display name or change your password (changing your password signs out other devices).</p>
+            <form id="profileForm">
+              <div class="form-grid">
+                <label class="ig-field">Username &amp; Workspace
+                  <input id="profUser" class="ig-input" disabled>
+                </label>
+                <label class="ig-field">Display Name
+                  <input id="profDisplay" class="ig-input" maxlength="48" required>
+                </label>
+                <label class="ig-field">Current Password (only to change password)
+                  <input id="profCurrentPass" class="ig-input" type="password" autocomplete="current-password" placeholder="Current password">
+                </label>
+                <label class="ig-field">New Password (min 10 characters)
+                  <input id="profPass" class="ig-input" type="password" autocomplete="new-password" minlength="10" placeholder="Leave blank to keep current">
+                </label>
+              </div>
+              <div class="btn-row mt-md">
+                <button type="submit" class="ig-btn ig-btn-primary">Save Profile</button>
+              </div>
+              <div id="profStatus" class="status-msg" role="status"></div>
+            </form>
           </div>
 
-          <div class="card" id="adminAccountsCard" style="display:none">
-            <h2 id="accountsCardTitle">Workspace Staff &amp; Accounts</h2>
-            <p id="accountsCardDesc">Create staff accounts for your own isolated broadcast workspace: <strong>Graphic Editors</strong> (designers), <strong>Livestream Controllers</strong> (live show &amp; score operators), and <strong>Data Managers</strong> (team rosters &amp; profile pics).</p>
-            <div id="accountsList"></div>
+          <div class="ig-card" id="adminAccountsCard" hidden>
+            <h2 id="accountsCardTitle">Workspace Staff</h2>
+            <p class="ig-muted" id="accountsCardDesc">Add staff accounts for your workspace: Graphic Editors (designers), Livestream Controllers (live operators), and Data Managers (teams &amp; rosters).</p>
+            <div id="accountsList" class="account-list"></div>
             <form id="accountForm">
               <div class="form-grid">
-                <label class="field">Username
-                  <input id="accUser" placeholder="e.g. studio_editor1" required maxlength="32">
+                <label class="ig-field">Username
+                  <input id="accUser" class="ig-input" placeholder="e.g. studio_editor1" required maxlength="32">
                 </label>
-                <label class="field">Display / Staff Name
-                  <input id="accDisplay" placeholder="e.g. Alex (Editor)" maxlength="48">
+                <label class="ig-field">Display Name
+                  <input id="accDisplay" class="ig-input" placeholder="e.g. Alex (Editor)" maxlength="48">
                 </label>
-                <label class="field">Password
-                  <input id="accPass" type="password" placeholder="Password" required>
+                <label class="ig-field">Password (min 10 characters)
+                  <input id="accPass" class="ig-input" type="password" minlength="10" placeholder="At least 10 characters" required>
                 </label>
-                <label class="field">Account Role
-                  <select id="accRole">
+                <label class="ig-field">Role
+                  <select id="accRole" class="ig-select">
                     <option value="editor">Graphic Editor (Designers Only)</option>
-                    <option value="controller">Livestream Controller (Live &amp; OBS Dock)</option>
-                    <option value="data_manager">Data Manager (Teams &amp; Profile Pics)</option>
+                    <option value="controller">Livestream Controller (Live &amp; Dock)</option>
+                    <option value="data_manager">Data Manager (Teams &amp; Rosters)</option>
                   </select>
                 </label>
               </div>
-              <div class="btn-row" style="margin-top:12px">
-                <button type="submit" class="btn primary">Create / Update Account</button>
+              <div class="btn-row mt-md">
+                <button type="submit" class="ig-btn ig-btn-primary">Create / Update Account</button>
               </div>
-              <div id="accStatus" class="status-msg"></div>
+              <div id="accStatus" class="status-msg" role="status"></div>
             </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Workspace Backup, Export & Import Panel -->
+      <section class="hub-panel" id="backupPanel" hidden>
+        <div class="hub-container">
+          <div class="grid-2">
+            <div class="ig-card">
+              <h2>Export Workspace Backup</h2>
+              <p class="ig-muted">Download a portable <code>.igloohub.json</code> file containing your game profiles, team libraries, saved showcase, victory, and scoreboard designs, and uploaded assets.</p>
+              <div class="backup-meta">
+                <span>Last export: <strong id="lastExportTime">Never</strong></span>
+                <span class="ig-badge" id="backupSummaryBadge">Ready</span>
+              </div>
+              <label class="radio-row">
+                <input type="checkbox" id="exportIncludeAssets" checked>
+                <span>Embed uploaded logos, portraits, designs, and fonts (up to 6 MB)</span>
+              </label>
+              <div class="btn-row mt-sm">
+                <button type="button" id="exportBackupBtn" class="ig-btn ig-btn-primary">Download Backup (.igloohub.json)</button>
+              </div>
+              <div id="exportStatus" class="status-msg" role="status"></div>
+            </div>
+
+            <div class="ig-card">
+              <h2>Import Workspace Backup</h2>
+              <p class="ig-muted">Restore from a previously exported <code>.igloohub.json</code> file. All data and assets are validated before being applied.</p>
+              <label class="ig-field mt-sm">Backup File (.igloohub.json or .json)
+                <input type="file" id="importBackupFile" class="ig-input" accept=".json,.igloohub.json,application/json">
+              </label>
+              <div class="radio-row" role="radiogroup" aria-label="Import mode">
+                <label><input type="radio" name="importMode" value="merge" checked> Merge with existing data</label>
+                <label><input type="radio" name="importMode" value="replace"> Replace workspace data</label>
+              </div>
+              <div class="btn-row mt-sm">
+                <button type="button" id="importBackupBtn" class="ig-btn ig-btn-gold" disabled>Review &amp; Import</button>
+              </div>
+              <div id="importStatus" class="status-msg" role="status"></div>
+            </div>
           </div>
         </div>
       </section>
     </main>
   </div>
 
-  <script>
-    const frame = document.getElementById('activeToolFrame');
-    const gamesPanel = document.getElementById('gamesPanel');
-    const accountPanel = document.getElementById('accountPanel');
-    const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
-    const headerGameSelect = document.getElementById('headerGameSelect');
-
-    let currentUser = null;
-    let activeGameId = 'valorant';
-    let gameProfiles = [];
-
-    function copyText(text, btn) {
-      navigator.clipboard.writeText(text).then(() => {
-        if (!btn) return;
-        const orig = btn.textContent;
-        btn.textContent = 'Copied!';
-        setTimeout(() => { btn.textContent = orig; }, 1200);
-      });
-    }
-
-    function buildKeyQuery(gameId) {
-      const q = new URLSearchParams();
-      if (currentUser?.overlayKey) q.set('key', currentUser.overlayKey);
-      if (gameId) q.set('game', gameId);
-      const s = q.toString();
-      return s ? `?${s}` : '';
-    }
-
-    function refreshUrls() {
-      const q = buildKeyQuery(activeGameId);
-      document.getElementById('dockUrl').textContent = `${location.origin}/dashboard/dock.html${q}`;
-      document.getElementById('showcaseUrl').textContent = `${location.origin}/graphics/showcase.html${q}`;
-      document.getElementById('scoreboardUrl').textContent = `${location.origin}/graphics/scoreboard.html${q}`;
-      document.getElementById('vmixUrl').textContent = `${location.origin}/api/vmix-data.json${q}`;
-    }
-
-    function renderGameProfilesUI() {
-      headerGameSelect.replaceChildren(...gameProfiles.map(g => {
-        const opt = document.createElement('option');
-        opt.value = g.id;
-        opt.textContent = g.name;
-        return opt;
-      }));
-      headerGameSelect.value = activeGameId;
-
-      const activeProf = gameProfiles.find(g => g.id === activeGameId);
-      if (activeProf?.accentColor) {
-        document.documentElement.style.setProperty('--accent', activeProf.accentColor);
-      }
-
-      const cards = document.getElementById('gameCards');
-      cards.replaceChildren(...gameProfiles.map(g => {
-        const isActive = g.id === activeGameId;
-        const q = buildKeyQuery(g.id);
-        const dockUrl = `${location.origin}/dashboard/dock.html${q}`;
-        const showUrl = `${location.origin}/graphics/showcase.html${q}`;
-        const scoreUrl = `${location.origin}/graphics/scoreboard.html${q}`;
-
-        const card = document.createElement('div');
-        card.className = 'game-card' + (isActive ? ' is-active' : '');
-        card.style.setProperty('--card-accent', g.accentColor || '#ff4655');
-
-        const head = document.createElement('div');
-        head.className = 'game-card-head';
-        head.innerHTML = `<h3>${g.name}</h3><span class="pill ${isActive ? 'active' : ''}">${isActive ? 'ACTIVE' : g.shortName}</span>`;
-
-        const meta = document.createElement('div');
-        meta.className = 'meta-tags';
-        meta.textContent = `Masthead: ${g.masthead} · Label: ${g.gameLabel} · Maps: ${(g.maps || []).slice(0, 4).join(', ')}${(g.maps || []).length > 4 ? '…' : ''}`;
-
-        const row1 = document.createElement('div');
-        row1.className = 'btn-row';
-        const useBtn = document.createElement('button');
-        useBtn.type = 'button';
-        useBtn.className = 'btn ' + (isActive ? 'primary' : '');
-        useBtn.textContent = isActive ? '✓ Active Workspace' : 'Switch to Game';
-        useBtn.addEventListener('click', () => switchGame(g.id));
-
-        const editBtn = document.createElement('button');
-        editBtn.type = 'button';
-        editBtn.className = 'btn';
-        editBtn.textContent = 'Edit';
-        editBtn.addEventListener('click', () => {
-          document.getElementById('gpId').value = g.id;
-          document.getElementById('gpName').value = g.name;
-          document.getElementById('gpMasthead').value = g.masthead;
-          document.getElementById('gpLabel').value = g.gameLabel || 'GAME';
-          document.getElementById('gpAccent').value = g.accentColor || '#ff4655';
-          document.getElementById('gpRoles').value = (g.roles || []).join(', ');
-          document.getElementById('gpMaps').value = (g.maps || []).join(', ');
-          document.getElementById('gpName').focus();
-        });
-        row1.append(useBtn, editBtn);
-
-        if (!g.builtin) {
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'btn danger';
-          delBtn.textContent = 'Delete';
-          delBtn.addEventListener('click', async () => {
-            if (!confirm(`Delete custom game profile "${g.name}"?`)) return;
-            await apiRpc('deleteGameProfile', { gameId: g.id });
-            await loadState();
-          });
-          row1.append(delBtn);
-        }
-
-        const row2 = document.createElement('div');
-        row2.className = 'btn-row';
-        const copyDock = document.createElement('button');
-        copyDock.type = 'button';
-        copyDock.className = 'btn gold';
-        copyDock.textContent = '📋 Copy OBS Dock URL';
-        copyDock.addEventListener('click', () => copyText(dockUrl, copyDock));
-
-        const openDock = document.createElement('a');
-        openDock.className = 'btn';
-        openDock.href = dockUrl;
-        openDock.target = '_blank';
-        openDock.rel = 'noopener';
-        openDock.textContent = 'Open Dock ↗';
-
-        const copyShow = document.createElement('button');
-        copyShow.type = 'button';
-        copyShow.className = 'btn';
-        copyShow.textContent = 'Copy Showcase URL';
-        copyShow.addEventListener('click', () => copyText(showUrl, copyShow));
-
-        const copyScore = document.createElement('button');
-        copyScore.type = 'button';
-        copyScore.className = 'btn';
-        copyScore.textContent = 'Copy Scoreboard URL';
-        copyScore.addEventListener('click', () => copyText(scoreUrl, copyScore));
-
-        row2.append(copyDock, openDock, copyShow, copyScore);
-        card.append(head, meta, row1, row2);
-        return card;
-      }));
-
-      refreshUrls();
-    }
-
-    async function apiRpc(name, payload = {}) {
-      const res = await fetch('/api/rpc', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name, payload })
-      });
-      const data = await res.json();
-      if (!res.ok || data.ok === false) throw new Error(data.error || 'Request failed');
-      return data.result;
-    }
-
-    async function switchGame(gameId) {
-      await apiRpc('setActiveGame', { gameId });
-      activeGameId = gameId;
-      renderGameProfilesUI();
-      // Refresh active iframe if visible so it cleanly reflects the switched game
-      if (frame.style.display !== 'none') {
-        const curSrc = frame.getAttribute('src');
-        frame.setAttribute('src', curSrc);
-      }
-    }
-
-    async function loadState() {
-      const res = await fetch('/api/state', { cache: 'no-store' });
-      if (!res.ok) return;
-      const body = await res.json();
-      if (body?.state) {
-        activeGameId = body.state.activeGameId || 'valorant';
-        gameProfiles = Array.isArray(body.state.gameProfiles) ? body.state.gameProfiles : [];
-        renderGameProfilesUI();
-      }
-    }
-
-    function openPanel(panelName) {
-      tabBtns.forEach(b => b.classList.toggle('active', b.dataset.panel === panelName));
-      frame.style.display = 'none';
-      gamesPanel.style.display = panelName === 'games' ? 'block' : 'none';
-      accountPanel.style.display = panelName === 'account' ? 'block' : 'none';
-      if (panelName === 'games') loadState();
-      if (panelName === 'account') {
-        refreshUrls();
-        if (currentUser && ['admin', 'manager'].includes(currentUser.role)) loadAccounts();
-      }
-    }
-
-    tabBtns.forEach(btn => {
-      btn.addEventListener('click', () => {
-        if (btn.dataset.panel) {
-          openPanel(btn.dataset.panel);
-        } else {
-          tabBtns.forEach(b => b.classList.toggle('active', b === btn));
-          gamesPanel.style.display = 'none';
-          accountPanel.style.display = 'none';
-          frame.style.display = 'block';
-          const targetSrc = btn.dataset.src === '/dashboard/dock.html'
-            ? `/dashboard/dock.html${buildKeyQuery(activeGameId)}`
-            : btn.dataset.src;
-          if (frame.getAttribute('src') !== targetSrc) {
-            frame.setAttribute('src', targetSrc);
-          }
-        }
-      });
-    });
-
-    headerGameSelect.addEventListener('change', () => switchGame(headerGameSelect.value));
-    document.getElementById('currentUser').addEventListener('click', () => openPanel('account'));
-
-    document.querySelectorAll('[data-copy]').forEach(btn => {
-      btn.addEventListener('click', () => copyText(document.getElementById(btn.dataset.copy).textContent, btn));
-    });
-
-    document.getElementById('gameProfileForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const status = document.getElementById('gpStatus');
-      try {
-        const res = await apiRpc('saveGameProfile', {
-          id: document.getElementById('gpId').value.trim(),
-          name: document.getElementById('gpName').value.trim(),
-          masthead: document.getElementById('gpMasthead').value.trim(),
-          gameLabel: document.getElementById('gpLabel').value.trim() || 'GAME',
-          accentColor: document.getElementById('gpAccent').value,
-          roles: document.getElementById('gpRoles').value,
-          maps: document.getElementById('gpMaps').value
-        });
-        gameProfiles = res.gameProfiles;
-        renderGameProfilesUI();
-        status.style.color = 'var(--ok)';
-        status.textContent = `Saved game profile: ${res.profile.name}`;
-      } catch (err) {
-        status.style.color = '#ff9da8';
-        status.textContent = err.message;
-      }
-    });
-
-    document.getElementById('profileForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const status = document.getElementById('profStatus');
-      const res = await fetch('/api/auth/profile', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          displayName: document.getElementById('profDisplay').value.trim(),
-          password: document.getElementById('profPass').value
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        status.style.color = '#ff9da8';
-        status.textContent = data.error || 'Could not update profile.';
-        return;
-      }
-      currentUser = data.user;
-      document.getElementById('profPass').value = '';
-      document.getElementById('currentUser').textContent = `● ${currentUser.displayName || currentUser.username}`;
-      status.style.color = 'var(--ok)';
-      status.textContent = 'Profile updated.';
-    });
-
-    document.getElementById('regenKeyBtn').addEventListener('click', async () => {
-      if (!confirm('Regenerate your secret Overlay Key? Existing OBS Browser Sources and OBS Docks using the old key will need the new URL.')) return;
-      const res = await fetch('/api/auth/regenerate-key', { method: 'POST' });
-      const data = await res.json();
-      if (res.ok && data.user) {
-        currentUser = data.user;
-        renderGameProfilesUI();
-        document.getElementById('keyStatus').textContent = 'New secret Overlay Key generated. Copy your updated OBS URLs above.';
-      }
-    });
-
-    document.getElementById('logoutBtn').addEventListener('click', async () => {
-      await fetch('/api/auth/logout', { method: 'POST' });
-      location.href = '/login.html';
-    });
-
-    const ROLE_LABELS = {
-      admin: 'Super Admin',
-      manager: 'Production Manager',
-      editor: 'Graphic Editor',
-      controller: 'Livestream Controller',
-      data_manager: 'Data Manager'
-    };
-
-    async function loadAccounts() {
-      const box = document.getElementById('accountsList');
-      const res = await fetch('/api/auth/accounts');
-      if (!res.ok) return;
-      const data = await res.json();
-      box.replaceChildren(...(data.accounts || []).map(acc => {
-        const row = document.createElement('div');
-        row.className = 'account-row';
-        const info = document.createElement('span');
-        const wsBadge = acc.workspaceId ? ` · Workspace: <strong>${acc.workspaceId}</strong>` : '';
-        info.innerHTML = `<strong>${acc.username}</strong> — ${acc.displayName || acc.username} <span style="color:var(--muted);font-size:12px">(${ROLE_LABELS[acc.role] || acc.role}${wsBadge})</span>`;
-        row.appendChild(info);
-        const actions = document.createElement('div');
-        actions.className = 'btn-row';
-        if (acc.role === 'admin' || acc.role === 'manager') {
-          const copyKey = document.createElement('button');
-          copyKey.type = 'button';
-          copyKey.className = 'btn';
-          copyKey.textContent = 'Copy OBS Dock URL';
-          copyKey.addEventListener('click', () => copyText(`${location.origin}/dashboard/dock.html?key=${encodeURIComponent(acc.overlayKey)}`, copyKey));
-          actions.appendChild(copyKey);
-        }
-        const canDelete = acc.username.toLowerCase() !== 'admin' &&
-          (currentUser?.role === 'admin' || (currentUser?.role === 'manager' && !['admin', 'manager'].includes(acc.role)));
-        if (canDelete) {
-          const del = document.createElement('button');
-          del.type = 'button';
-          del.className = 'btn danger';
-          del.textContent = 'Remove';
-          del.addEventListener('click', async () => {
-            await fetch('/api/auth/accounts', {
-              method: 'DELETE',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ username: acc.username })
-            });
-            loadAccounts();
-          });
-          actions.appendChild(del);
-        }
-        row.appendChild(actions);
-        return row;
-      }));
-    }
-
-    document.getElementById('accountForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const status = document.getElementById('accStatus');
-      const res = await fetch('/api/auth/accounts', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          username: document.getElementById('accUser').value.trim(),
-          displayName: document.getElementById('accDisplay').value.trim(),
-          password: document.getElementById('accPass').value,
-          role: document.getElementById('accRole').value
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        status.style.color = '#ff9da8';
-        status.textContent = data.error || 'Could not save account.';
-        return;
-      }
-      status.style.color = 'var(--ok)';
-      status.textContent = `Saved ${ROLE_LABELS[data.account.role] || data.account.role} "${data.account.username}" in workspace "${data.account.workspaceId}".`;
-      document.getElementById('accUser').value = '';
-      document.getElementById('accDisplay').value = '';
-      document.getElementById('accPass').value = '';
-      loadAccounts();
-    });
-
-    function applyRoleVisibility(role) {
-      document.querySelectorAll('[data-roles]').forEach(el => {
-        const allowed = el.dataset.roles.split(',');
-        el.style.display = allowed.includes(role) ? '' : 'none';
-      });
-      // Hide key rotation for non-owner staff roles
-      const regenBtn = document.getElementById('regenKeyBtn');
-      if (regenBtn) regenBtn.style.display = ['admin', 'manager'].includes(role) ? '' : 'none';
-
-      // Open each role's primary default tool automatically
-      const defaultTabByRole = {
-        editor: '/dashboard/victory-editor.html',
-        controller: '/dashboard/control.html',
-        data_manager: '/dashboard/library.html'
-      };
-      const preferred = defaultTabByRole[role];
-      if (preferred) {
-        const targetBtn = tabBtns.find(b => b.dataset.src === preferred);
-        if (targetBtn) targetBtn.click();
-      }
-    }
-
-    (async () => {
-      try {
-        const res = await fetch('/api/auth/me');
-        const data = await res.json();
-        if (!data.authenticated) {
-          location.href = '/login.html';
-          return;
-        }
-        currentUser = data.user;
-        document.getElementById('currentUser').textContent = `● ${currentUser.displayName || currentUser.username} · ${ROLE_LABELS[currentUser.role] || currentUser.role}`;
-        document.getElementById('profUser').value = `${currentUser.username} (Workspace: ${currentUser.workspaceId})`;
-        document.getElementById('profDisplay').value = currentUser.displayName || currentUser.username;
-
-        applyRoleVisibility(currentUser.role);
-
-        if (['admin', 'manager'].includes(currentUser.role)) {
-          document.getElementById('adminAccountsCard').style.display = 'block';
-          if (currentUser.role === 'admin') {
-            const roleSel = document.getElementById('accRole');
-            const mgrOpt = document.createElement('option');
-            mgrOpt.value = 'manager';
-            mgrOpt.textContent = 'Production Manager (New Isolated Workspace & Database)';
-            roleSel.prepend(mgrOpt);
-            roleSel.value = 'manager';
-            document.getElementById('accountsCardTitle').textContent = 'Production Managers & Workspace Staff';
-            document.getElementById('accountsCardDesc').innerHTML = 'Create <strong>Production Managers</strong> (each gets their own isolated database, editors, teams, assets &amp; OBS key) or add <strong>Editors</strong>, <strong>Livestream Controllers</strong>, and <strong>Data Managers</strong> to your workspace.';
-          }
-        }
-        await loadState();
-      } catch (_) {}
-    })();
-  </script>
+  <script src="/js/igloo-ui.js?v=3"></script>
+  <script src="/js/hub.js?v=3"></script>
 </body>
 </html>

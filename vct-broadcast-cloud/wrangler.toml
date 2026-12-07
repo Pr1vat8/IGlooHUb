@@ -6,9 +6,11 @@ compatibility_date = "2025-01-01"
 directory = "./public"
 binding = "ASSETS"
 
-[vars]
-ADMIN_USER = "admin"
-ADMIN_PASSWORD = "12345"
+# Required secrets (configure via Wrangler, never commit to wrangler.toml):
+#   npx wrangler secret put AUTH_SECRET
+#   npx wrangler secret put ADMIN_PASSWORD
+# Optional:
+#   npx wrangler secret put ADMIN_USER   (defaults to "admin")
 
 [[durable_objects.bindings]]
 name = "BROADCAST_HUB"
@@ -18,8 +20,8 @@ class_name = "BroadcastHubDO"
 tag = "v1"
 new_sqlite_classes = ["BroadcastHubDO"]
 
-# Optional R2 bucket for uploaded logos, portraits, fonts, and client designs.
-# If omitted, assets automatically persist in Durable Object storage and fall back to /seed-assets/.
+# Recommended R2 bucket for tenant-isolated logos, portraits, fonts, and client designs.
+# If omitted, assets persist in each tenant's Durable Object storage and fall back to /seed-assets/.
 # [[r2_buckets]]
 # binding = "ASSETS_BUCKET"
 # bucket_name = "igloohub-assets"

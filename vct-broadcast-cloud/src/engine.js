@@ -722,13 +722,16 @@ export function createBroadcastEngine(adapter = {}) {
     return { draft: clone(state.scoreboardDraft), changed };
   }
 
+  const ALLOWED_REPLICANTS = new Set(['showcaseDraft', 'victoryDraft', 'scoreboardDraft']);
+
   async function setReplicant(name, value) {
-    if (!(name in state)) throw new Error(`Unknown replicant: ${name}`);
+    if (typeof name !== 'string' || !ALLOWED_REPLICANTS.has(name)) {
+      throw new Error(`Replicant "${String(name || '')}" cannot be written directly.`);
+    }
     const ids = state.teamLibrary.map(t => t.id);
     if (name === 'showcaseDraft') state.showcaseDraft = normalizeDraft(value, ids);
     else if (name === 'victoryDraft') state.victoryDraft = normalizeVictoryDraft(value, ids);
     else if (name === 'scoreboardDraft') state.scoreboardDraft = normalizeScoreboardDraft(value, state.teamLibrary);
-    else state[name] = clone(value);
     await persist([name]);
     return clone(state[name]);
   }

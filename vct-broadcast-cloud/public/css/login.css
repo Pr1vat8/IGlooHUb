@@ -1,0 +1,105 @@
+/* IglooHub Sign-In Page */
+body.login-page {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  font-family: var(--ig-font);
+  background:
+    radial-gradient(circle at 18% 15%, rgba(255, 70, 85, 0.14), transparent 36%),
+    radial-gradient(circle at 82% 85%, rgba(52, 185, 223, 0.12), transparent 38%),
+    var(--ig-bg);
+  color: var(--ig-text);
+  padding: clamp(12px, 4vw, 24px);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 410px;
+  background: var(--ig-panel);
+  border: 1px solid var(--ig-border);
+  border-top: 3px solid var(--ig-accent);
+  border-radius: var(--ig-radius-md);
+  padding: clamp(22px, 5vw, 30px) clamp(20px, 5vw, 28px);
+  box-shadow: var(--ig-shadow-lg);
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.login-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: var(--ig-accent);
+  color: #fff;
+  font-weight: 900;
+  font-size: 17px;
+  display: grid;
+  place-items: center;
+  letter-spacing: 0.5px;
+  flex-shrink: 0;
+}
+
+.login-eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: var(--ig-cyan);
+  text-transform: uppercase;
+}
+
+.login-card h1 {
+  margin: 2px 0 0;
+  font-size: clamp(19px, 5vw, 22px);
+  letter-spacing: 0.2px;
+}
+
+.login-sub {
+  margin: 0 0 20px;
+  color: var(--ig-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.login-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.login-fields .ig-input {
+  height: 42px;
+  font-size: 15px;
+}
+
+.login-error {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--ig-radius-sm);
+  background: rgba(240, 75, 90, 0.14);
+  border: 1px solid rgba(240, 75, 90, 0.42);
+  color: #ffb4bc;
+  font-size: 13px;
+}
+
+.login-submit {
+  margin-top: 18px;
+  width: 100%;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.login-foot {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ig-border);
+  font-size: 12px;
+  color: var(--ig-muted);
+  line-height: 1.5;
+}

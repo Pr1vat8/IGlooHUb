@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createIglooServer } from '../src/local-server.js';
+import { safeNextPath } from '../src/auth.js';
+
+// 1x1 transparent PNG data URL for asset upload / backup tests
+const TINY_PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 async function login(baseUrl, username, password) {
   const res = await fetch(`${baseUrl}/api/auth/login`, {
@@ -14,12 +18,25 @@ async function login(baseUrl, username, password) {
 }
 
 async function runTests() {
-  const testDataDir = 'D:/DevTools/gemini/tmp/igloohub-rbac-test-' + Date.now();
+  const testDataDir = 'D:/DevTools/gemini/tmp/igloohub-commercial-test-' + Date.now();
   fs.mkdirSync(testDataDir, { recursive: true });
+
+  // 0. Open-redirect helper check
+  assert.equal(safeNextPath('/dashboard/control.html'), '/dashboard/control.html');
+  assert.equal(safeNextPath('//evil.com'), '/');
+  assert.equal(safeNextPath('/\\evil.com'), '/');
+  assert.equal(safeNextPath('https://evil.com'), '/');
+
+  // 1. Refuse startup without AUTH_SECRET
+  await assert.rejects(
+    () => createIglooServer({ adminUser: 'admin', adminPass: 'AdminPass123!', dataDir: testDataDir }),
+    /AUTH_SECRET is required/
+  );
 
   const { server } = await createIglooServer({
     adminUser: 'admin',
-    adminPass: '12345',
+    adminPass: 'AdminPass123!',
+    authSecret: 'test-secret-0123456789abcdef0123456789abcdef',
     dataDir: testDataDir,
     isolatedSeed: true
   });
@@ -29,27 +46,66 @@ async function runTests() {
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    // 1. Admin logs in and creates Production Manager "studio_b" (isolated workspace)
-    const admin = await login(baseUrl, 'admin', '12345');
+    // 2. Unauthenticated requests return 401 (never fall back to admin tenant)
+    for (const url of [
+      `${baseUrl}/api/state`,
+      `${baseUrl}/api/vmix-data.json`,
+      `${baseUrl}/asset-library/teams/alpha/logo.png`
+    ]) {
+      const r = await fetch(url);
+      assert.equal(r.status, 401, `Unauthenticated GET ${url} must return 401`);
+    }
+    assert.equal((await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'listGameProfiles' })
+    })).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/replicant`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'scoreboardDraft', value: {} })
+    })).status, 401);
+
+    // Security headers on HTML pages
+    const loginHtmlRes = await fetch(`${baseUrl}/login.html`);
+    assert.equal(loginHtmlRes.status, 200);
+    assert.equal(loginHtmlRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(loginHtmlRes.headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.ok(loginHtmlRes.headers.get('content-security-policy')?.includes("script-src 'self'"));
+    const loginHtmlBody = await loginHtmlRes.text();
+    assert.ok(!loginHtmlBody.includes('12345'), 'login.html must not contain default password hints');
+
+    // 3. Admin logs in and creates Production Manager "studio_b" (min 10-char password enforced)
+    const admin = await login(baseUrl, 'admin', 'AdminPass123!');
     assert.equal(admin.user.workspaceId, 'admin');
+    assert.ok(admin.user.overlayKey && admin.user.dockKey);
+    assert.notEqual(admin.user.overlayKey, admin.user.dockKey);
+
+    const weakPass = await fetch(`${baseUrl}/api/auth/accounts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookie },
+      body: JSON.stringify({ username: 'studio_b', displayName: 'Studio B', password: 'short', role: 'manager' })
+    });
+    assert.equal(weakPass.status, 400, 'Passwords shorter than 10 chars must be rejected');
 
     const createMgr = await fetch(`${baseUrl}/api/auth/accounts`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: admin.cookie },
-      body: JSON.stringify({ username: 'studio_b', displayName: 'Studio B', password: 'mgrpass', role: 'manager' })
+      body: JSON.stringify({ username: 'studio_b', displayName: 'Studio B', password: 'ManagerPass123!', role: 'manager' })
     });
     assert.equal(createMgr.status, 200);
     const mgrAcc = (await createMgr.json()).account;
     assert.equal(mgrAcc.role, 'manager');
     assert.equal(mgrAcc.workspaceId, 'studio_b');
     assert.notEqual(mgrAcc.overlayKey, admin.user.overlayKey);
+    assert.notEqual(mgrAcc.dockKey, admin.user.dockKey);
 
-    // 2. Production Manager "studio_b" logs in and creates its own Editor, Controller, and Data Manager
-    const mgr = await login(baseUrl, 'studio_b', 'mgrpass');
+    // 4. Production Manager "studio_b" logs in and creates staff
+    const mgr = await login(baseUrl, 'studio_b', 'ManagerPass123!');
     for (const staff of [
-      { username: 'sb_editor', displayName: 'B Editor', password: '123', role: 'editor' },
-      { username: 'sb_ctrl', displayName: 'B Controller', password: '123', role: 'controller' },
-      { username: 'sb_data', displayName: 'B Data', password: '123', role: 'data_manager' }
+      { username: 'sb_editor', displayName: 'B Editor', password: 'EditorPass123!', role: 'editor' },
+      { username: 'sb_ctrl', displayName: 'B Controller', password: 'ControlPass123!', role: 'controller' },
+      { username: 'sb_data', displayName: 'B Data', password: 'DataMgrPass123!', role: 'data_manager' }
     ]) {
       const r = await fetch(`${baseUrl}/api/auth/accounts`, {
         method: 'POST',
@@ -58,58 +114,166 @@ async function runTests() {
       });
       assert.equal(r.status, 200, `Manager should be able to create ${staff.role}`);
       const created = (await r.json()).account;
-      assert.equal(created.workspaceId, 'studio_b', 'Staff must inherit manager workspaceId');
-      assert.equal(created.overlayKey, mgr.user.overlayKey, 'Staff must share workspace overlayKey');
+      assert.equal(created.workspaceId, 'studio_b');
+      assert.equal(created.overlayKey, mgr.user.overlayKey);
     }
 
-    // 3. Verify Data Manager permissions & workspace isolation
-    const sbData = await login(baseUrl, 'sb_data', '123');
+    // 5. Overlay key is strictly read-only
+    const overlayKey = mgr.user.overlayKey;
+    assert.equal((await fetch(`${baseUrl}/api/state?key=${overlayKey}`)).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/vmix-data.json?key=${overlayKey}`)).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/rpc?key=${overlayKey}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'listGameProfiles' })
+    })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/rpc?key=${overlayKey}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'takeLive', payload: {} })
+    })).status, 403, 'Overlay key must be blocked from write RPCs');
+    assert.equal((await fetch(`${baseUrl}/api/replicant?key=${overlayKey}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'scoreboardDraft', value: {} })
+    })).status, 403, 'Overlay key must be blocked from replicant writes');
+    assert.equal((await fetch(`${baseUrl}/api/auth/accounts`, {
+      headers: { 'x-igloo-key': overlayKey }
+    })).status, 403, 'Overlay key must be blocked from /api/auth/accounts');
+    assert.equal((await fetch(`${baseUrl}/dashboard/dock.html?key=${overlayKey}`)).status, 403, 'Overlay key must not open dock.html');
+
+    // 6. Dock key is controller-scoped (can use dock, cannot touch accounts or team library)
+    const dockKey = mgr.user.dockKey;
+    assert.equal((await fetch(`${baseUrl}/dashboard/dock.html?key=${dockKey}`)).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/rpc?key=${dockKey}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'scoreboardTakeLive', payload: {} })
+    })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/auth/accounts`, {
+      headers: { 'x-igloo-key': dockKey }
+    })).status, 403, 'Dock key must be blocked from /api/auth/accounts');
+    assert.equal((await fetch(`${baseUrl}/api/rpc?key=${dockKey}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'saveTeam', payload: { id: 'bad', name: 'Bad' } })
+    })).status, 403);
+
+    // 7. Replicant allowlist blocks arbitrary state writes and __proto__
+    assert.equal((await fetch(`${baseUrl}/api/replicant`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'teamLibrary', value: [] })
+    })).status, 400, 'Direct writes to teamLibrary replicant must be rejected');
+    assert.equal((await fetch(`${baseUrl}/api/replicant`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: '__proto__', value: { polluted: true } })
+    })).status, 400, '__proto__ replicant write must be rejected');
+    assert.equal((await fetch(`${baseUrl}/api/replicant`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'scoreboardDraft', value: { stage: 'GRAND FINAL' } })
+    })).status, 200);
+
+    // 8. Data Manager creates a team + uploads a PNG logo; verify tenant asset isolation
+    const sbData = await login(baseUrl, 'sb_data', 'DataMgrPass123!');
     const saveTeamRes = await fetch(`${baseUrl}/api/rpc`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: sbData.cookie },
       body: JSON.stringify({ name: 'saveTeam', payload: { id: 'studio_b_team', name: 'STUDIO B SQUAD', abbreviation: 'SBT', approved: true, createOnly: true } })
     });
-    assert.equal(saveTeamRes.status, 200, 'Data Manager must be able to save teams');
+    assert.equal(saveTeamRes.status, 200);
 
-    const blockedLive = await fetch(`${baseUrl}/api/rpc`, {
+    const uploadRes = await fetch(`${baseUrl}/api/rpc`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: sbData.cookie },
-      body: JSON.stringify({ name: 'scoreboardTakeLive', payload: {} })
+      body: JSON.stringify({ name: 'uploadAsset', payload: { teamId: 'studio_b_team', slot: 'logo', dataUrl: TINY_PNG_DATA_URL } })
     });
-    assert.equal(blockedLive.status, 403, 'Data Manager must be blocked from live broadcast controls');
+    assert.equal(uploadRes.status, 200);
+    const logoPath = (await uploadRes.json()).result.path;
+    assert.ok(logoPath.startsWith('teams/studio_b_team/logo-'));
 
-    // Team created by sb_data appears in studio_b workspace, NOT in admin workspace
-    const mgrState = (await (await fetch(`${baseUrl}/api/state`, { headers: { cookie: mgr.cookie } })).json()).state;
-    const adminState = (await (await fetch(`${baseUrl}/api/state`, { headers: { cookie: admin.cookie } })).json()).state;
-    assert.ok(mgrState.teamLibrary.some(t => t.id === 'studio_b_team'), 'studio_b workspace must see team uploaded by its Data Manager');
-    assert.ok(!adminState.teamLibrary.some(t => t.id === 'studio_b_team'), 'admin workspace must remain 100% isolated from studio_b');
+    // Attach uploaded logo to the team record so workspace backup references it
+    const attachLogoRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: sbData.cookie },
+      body: JSON.stringify({ name: 'saveTeam', payload: { id: 'studio_b_team', name: 'STUDIO B SQUAD', abbreviation: 'SBT', logo: logoPath, approved: true } })
+    });
+    assert.equal(attachLogoRes.status, 200);
 
-    // 4. Verify Editor permissions
-    const sbEditor = await login(baseUrl, 'sb_editor', '123');
+    // studio_b overlay key can fetch it; admin CANNOT fetch studio_b's asset
+    assert.equal((await fetch(`${baseUrl}/asset-library/${logoPath}?key=${overlayKey}`)).status, 200);
+    assert.equal((await fetch(`${baseUrl}/asset-library/${logoPath}`, { headers: { cookie: admin.cookie } })).status, 404, 'Admin must not read studio_b assets');
+
+    // 9. RBAC checks for Editor & Controller
+    const sbEditor = await login(baseUrl, 'sb_editor', 'EditorPass123!');
     assert.equal((await fetch(`${baseUrl}/dashboard/victory-editor.html`, { headers: { cookie: sbEditor.cookie } })).status, 200);
     assert.equal((await fetch(`${baseUrl}/dashboard/control.html`, { headers: { cookie: sbEditor.cookie } })).status, 403);
     assert.equal((await fetch(`${baseUrl}/api/rpc`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: sbEditor.cookie },
-      body: JSON.stringify({ name: 'takeLive', payload: {} })
-    })).status, 403);
+      body: JSON.stringify({ name: 'exportWorkspace', payload: {} })
+    })).status, 403, 'Editor must not export workspace');
 
-    // 5. Verify Livestream Controller permissions
-    const sbCtrl = await login(baseUrl, 'sb_ctrl', '123');
+    const sbCtrl = await login(baseUrl, 'sb_ctrl', 'ControlPass123!');
     assert.equal((await fetch(`${baseUrl}/dashboard/dock.html`, { headers: { cookie: sbCtrl.cookie } })).status, 200);
     assert.equal((await fetch(`${baseUrl}/dashboard/library.html`, { headers: { cookie: sbCtrl.cookie } })).status, 403);
-    assert.equal((await fetch(`${baseUrl}/api/rpc`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie: sbCtrl.cookie },
-      body: JSON.stringify({ name: 'scoreboardTakeLive', payload: {} })
-    })).status, 200);
-    assert.equal((await fetch(`${baseUrl}/api/rpc`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie: sbCtrl.cookie },
-      body: JSON.stringify({ name: 'saveTeam', payload: { id: 'bad', name: 'Bad' } })
-    })).status, 403);
 
-    console.log('PASS: Production Manager workspace isolation & Editor / Controller / Data Manager RBAC verified.');
+    // 10. Workspace Backup Export -> Import round trip into a fresh workspace "studio_c"
+    const exportRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'exportWorkspace', payload: { includeAssets: true } })
+    });
+    assert.equal(exportRes.status, 200);
+    const backup = (await exportRes.json()).result;
+    assert.equal(backup.format, 'igloohub-workspace-backup');
+    assert.ok(backup.assets[logoPath]?.base64, 'Export must embed uploaded team logo');
+
+    // Create fresh manager studio_c and import backup
+    const createMgrC = await fetch(`${baseUrl}/api/auth/accounts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: admin.cookie },
+      body: JSON.stringify({ username: 'studio_c', displayName: 'Studio C', password: 'StudioCPass123!', role: 'manager' })
+    });
+    assert.equal(createMgrC.status, 200);
+    const mgrC = await login(baseUrl, 'studio_c', 'StudioCPass123!');
+
+    const importRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgrC.cookie },
+      body: JSON.stringify({ name: 'importWorkspace', payload: { mode: 'replace', backup } })
+    });
+    assert.equal(importRes.status, 200);
+    const importSummary = (await importRes.json()).result;
+    assert.equal(importSummary.assetsRestored, 1);
+
+    const mgrCState = (await (await fetch(`${baseUrl}/api/state`, { headers: { cookie: mgrC.cookie } })).json()).state;
+    assert.ok(mgrCState.teamLibrary.some(t => t.id === 'studio_b_team'), 'Imported workspace must contain backed-up team');
+    assert.equal((await fetch(`${baseUrl}/asset-library/${logoPath}`, { headers: { cookie: mgrC.cookie } })).status, 200, 'Imported workspace must serve restored logo asset');
+
+    // 11. Session revocation on logout & login rate limiting
+    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, { method: 'POST', headers: { cookie: sbCtrl.cookie } });
+    assert.equal(logoutRes.status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/state`, { headers: { cookie: sbCtrl.cookie } })).status, 401, 'Old session token must be revoked after logout');
+
+    for (let i = 0; i < 5; i++) {
+      const bad = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: 'sb_ctrl', password: 'WrongPassword!' })
+      });
+      assert.equal(bad.status, 401);
+    }
+    const throttled = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'sb_ctrl', password: 'WrongPassword!' })
+    });
+    assert.equal(throttled.status, 429, 'Login limiter must return 429 after 5 failed attempts');
+
+    console.log('PASS: Security baseline, RBAC, tenant isolation, and workspace backup/export/import all verified.');
   } finally {
     server.close();
     fs.rmSync(testDataDir, { recursive: true, force: true });

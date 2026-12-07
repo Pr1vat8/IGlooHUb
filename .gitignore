@@ -6,6 +6,11 @@ nodecg/logs/
 *.log
 *.tmp
 .wrangler/
+.dev.vars
+vct-broadcast-cloud/.dev.vars
+vct-broadcast-cloud/data/accounts.json
+vct-broadcast-cloud/data/state.json
+vct-broadcast-cloud/data/tenants/
 
 # Protected & archive folders
 scoresight (OBS DONT TOUCH)/

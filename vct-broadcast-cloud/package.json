@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node --max-old-space-size=256 src/local-server.js",
     "test": "node tests/cloud.test.js",
-    "check": "node --check src/game-profiles.js && node --check src/engine.js && node --check src/tenant-engine.js && node --check src/auth.js && node --check src/worker.js && node --check src/local-server.js && node --check public/js/broadcast-client.js && node --check public/dashboard/dock.js",
+    "check": "node --check src/game-profiles.js && node --check src/engine.js && node --check src/tenant-engine.js && node --check src/auth.js && node --check src/worker.js && node --check src/local-server.js && node --check public/js/igloo-ui.js && node --check public/js/broadcast-client.js && node --check public/js/hub.js && node --check public/js/login.js && node --check public/dashboard/dock.js",
     "cf:dev": "npx wrangler dev",
     "cf:deploy": "npx wrangler deploy"
   },
