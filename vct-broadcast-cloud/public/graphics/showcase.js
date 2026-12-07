@@ -22,7 +22,7 @@
  let state=null, timeline=null, currentSeq=-1, pendingSeq=-1, selectedLayerId='base-player-0';
  const $=(sel)=>root.querySelector(sel);
  const $$=(sel)=>Array.from(root.querySelectorAll(sel));
- const setScale=()=>{const w=viewport.clientWidth||1920;const h=viewport.clientHeight||1080; const s=Math.min(w/1920,h/1080);stage.style.transform=`scale(${s})`;stage.style.left=`${(w-s*1920)/2}px`;stage.style.top=`${(h-s*1080)/2}px`;};
+ const setScale=()=>{const w=viewport.clientWidth||1920;const h=viewport.clientHeight||1080;const s=Math.min(w/1920,h/1080);if(Math.abs(s-1)<0.001){stage.style.transform='none';stage.style.left=`${Math.round((w-1920)/2)}px`;stage.style.top=`${Math.round((h-1080)/2)}px`;}else{stage.style.transform=`scale(${s})`;stage.style.left=`${(w-s*1920)/2}px`;stage.style.top=`${(h-s*1080)/2}px`;}};
  window.addEventListener('resize',setScale);
  if(typeof ResizeObserver!=='undefined')new ResizeObserver(setScale).observe(viewport);
  setScale();

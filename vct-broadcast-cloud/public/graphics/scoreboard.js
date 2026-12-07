@@ -14,7 +14,7 @@
   const fontStacks={'Impact':'Impact, "Arial Narrow", Arial, sans-serif','Arial':'Arial, Helvetica, sans-serif','Arial Narrow':'"Arial Narrow", Arial, sans-serif','Georgia':'Georgia, serif','Trebuchet MS':'"Trebuchet MS", sans-serif','Verdana':'Verdana, sans-serif','Courier New':'"Courier New", monospace'};
   let scene=null,seq=-1,timeline=null,selected='base-bar',sponsorTimer=null,sponsorSwapTimer=null,sponsorResizeObserver=null;
   function clearSponsorRotation(){clearTimeout(sponsorTimer);clearTimeout(sponsorSwapTimer);sponsorTimer=null;sponsorSwapTimer=null;sponsorResizeObserver?.disconnect();sponsorResizeObserver=null;}
-  function scale(){const w=viewport.clientWidth||1920,h=viewport.clientHeight||1080,s=Math.min(w/1920,h/1080);stage.style.transform=`scale(${s})`;stage.style.left=`${(w-1920*s)/2}px`;stage.style.top=`${(h-1080*s)/2}px`;}
+  function scale(){const w=viewport.clientWidth||1920,h=viewport.clientHeight||1080,s=Math.min(w/1920,h/1080);if(Math.abs(s-1)<0.001){stage.style.transform='none';stage.style.left=`${Math.round((w-1920)/2)}px`;stage.style.top=`${Math.round((h-1080)/2)}px`;}else{stage.style.transform=`scale(${s})`;stage.style.left=`${(w-1920*s)/2}px`;stage.style.top=`${(h-1080*s)/2}px`;}}
   addEventListener('resize',scale);
   if(typeof ResizeObserver!=='undefined')new ResizeObserver(scale).observe(viewport);
   scale();

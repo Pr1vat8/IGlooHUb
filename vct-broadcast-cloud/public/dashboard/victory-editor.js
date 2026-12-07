@@ -229,8 +229,14 @@
   async function optimize(file,maxDim=1280){
     const url=URL.createObjectURL(file),image=new Image(),canvas=document.createElement('canvas');
     try{await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('Could not read the image.'));image.src=url;});
-      const factor=Math.min(1,maxDim/Math.max(image.width,image.height));canvas.width=Math.max(1,Math.round(image.width*factor));canvas.height=Math.max(1,Math.round(image.height*factor));canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-      let dataUrl;for(const quality of [.86,.75,.64,.5]){dataUrl=canvas.toDataURL('image/webp',quality);if(dataUrl.length<900000)break;}
+      const factor=Math.min(1,maxDim/Math.max(image.width,image.height));
+      if(factor===1 && file.size<=720000 && /^image\/(png|webp|jpeg)$/.test(file.type)){
+        const dataUrl=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(new Error('Could not read the image.'));r.readAsDataURL(file);});
+        if(typeof dataUrl==='string' && dataUrl.length<=1000000)return {dataUrl,width:image.width,height:image.height};
+      }
+      canvas.width=Math.max(1,Math.round(image.width*factor));canvas.height=Math.max(1,Math.round(image.height*factor));
+      const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,canvas.width,canvas.height);
+      let dataUrl;for(const quality of [.95,.9,.85,.78,.68]){dataUrl=canvas.toDataURL('image/webp',quality);if(dataUrl.length<950000)break;}
       if(dataUrl.length>1000000)throw new Error('Image is too large. Use a smaller file.');
       return {dataUrl,width:image.width,height:image.height};
     }finally{canvas.width=0;canvas.height=0;URL.revokeObjectURL(url);}

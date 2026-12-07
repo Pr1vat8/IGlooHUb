@@ -3,7 +3,8 @@
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent!important}
 #viewport{position:relative;width:100%;height:100%;overflow:hidden;background:transparent}
 body.editable #viewport{background:linear-gradient(120deg,#202a36,#35423e 42%,#242b36 75%,#3c3938)!important}
-#stage{position:absolute;width:1920px;height:1080px;transform-origin:0 0}
+#stage{position:absolute;width:1920px;height:1080px;transform-origin:0 0;-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision}
+#stage img{image-rendering:high-quality}
 #scoreboard{position:relative;width:1920px;height:1080px;visibility:hidden;color:#fff}
 .score-layer{position:absolute;overflow:hidden;white-space:pre-wrap}
 .score-layer.shape{box-shadow:0 9px 27px #0007}
