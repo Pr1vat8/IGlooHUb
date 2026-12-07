@@ -349,7 +349,11 @@
   });
 
   headerGameSelect.addEventListener('change', () => switchGame(headerGameSelect.value));
-  document.getElementById('currentUser').addEventListener('click', () => navigateTo('workspace/staff'));
+  document.getElementById('currentUser').addEventListener('click', () => {
+    if (['admin', 'manager'].includes(currentUser?.role)) {
+      navigateTo('workspace/staff');
+    }
+  });
 
   document.getElementById('dismissChecklistBtn').addEventListener('click', () => {
     if (currentUser?.workspaceId) {
@@ -682,6 +686,12 @@
     });
     const keyRow = document.getElementById('keyRotationRow');
     if (keyRow) keyRow.hidden = !['admin', 'manager'].includes(role);
+    const userPill = document.getElementById('currentUser');
+    if (userPill) {
+      const isOwner = ['admin', 'manager'].includes(role);
+      userPill.style.cursor = isOwner ? 'pointer' : 'default';
+      userPill.title = isOwner ? 'Open Profile & Staff' : (ROLE_LABELS[role] || role);
+    }
   }
 
   (async () => {

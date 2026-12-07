@@ -22,27 +22,27 @@
       </div>
 
       <nav class="tabs" aria-label="Broadcast workspace navigation">
-        <div class="nav-group" data-group-roles="admin,manager,controller">
+        <div class="nav-group" data-group-roles="admin,manager,controller" hidden>
           <span class="nav-group-label">Live</span>
-          <button type="button" class="tab-btn" data-route="live/showcase" data-roles="admin,manager,controller" data-src="/dashboard/control.html">Showcase</button>
-          <button type="button" class="tab-btn" data-route="live/scoreboard" data-roles="admin,manager,controller" data-src="/dashboard/scoreboard-control.html">Scoreboard</button>
-          <button type="button" class="tab-btn" data-route="live/dock" data-roles="admin,manager,controller" data-src="/dashboard/dock.html">Dock</button>
+          <button type="button" class="tab-btn" data-route="live/showcase" data-roles="admin,manager,controller" data-src="/dashboard/control.html" hidden>Showcase</button>
+          <button type="button" class="tab-btn" data-route="live/scoreboard" data-roles="admin,manager,controller" data-src="/dashboard/scoreboard-control.html" hidden>Scoreboard</button>
+          <button type="button" class="tab-btn" data-route="live/dock" data-roles="admin,manager,controller" data-src="/dashboard/dock.html" hidden>Dock</button>
         </div>
 
-        <div class="nav-group" data-group-roles="admin,manager,editor">
+        <div class="nav-group" data-group-roles="admin,manager,editor" hidden>
           <span class="nav-group-label">Design</span>
-          <button type="button" class="tab-btn" data-route="design/showcase" data-roles="admin,manager,editor" data-src="/dashboard/editor.html">Showcase</button>
-          <button type="button" class="tab-btn" data-route="design/victory" data-roles="admin,manager,editor" data-src="/dashboard/victory-editor.html">Victory</button>
-          <button type="button" class="tab-btn" data-route="design/scoreboard" data-roles="admin,manager,editor" data-src="/dashboard/scoreboard-editor.html">Scoreboard</button>
+          <button type="button" class="tab-btn" data-route="design/showcase" data-roles="admin,manager,editor" data-src="/dashboard/editor.html" hidden>Showcase</button>
+          <button type="button" class="tab-btn" data-route="design/victory" data-roles="admin,manager,editor" data-src="/dashboard/victory-editor.html" hidden>Victory</button>
+          <button type="button" class="tab-btn" data-route="design/scoreboard" data-roles="admin,manager,editor" data-src="/dashboard/scoreboard-editor.html" hidden>Scoreboard</button>
         </div>
 
-        <div class="nav-group" data-group-roles="admin,manager,editor,controller,data_manager">
+        <div class="nav-group" data-group-roles="admin,manager,data_manager" hidden>
           <span class="nav-group-label">Workspace</span>
-          <button type="button" class="tab-btn" data-route="workspace/teams" data-roles="admin,manager,data_manager" data-src="/dashboard/library.html">Teams</button>
-          <button type="button" class="tab-btn" data-route="workspace/games" data-roles="admin,manager,editor,controller,data_manager" data-panel="games">Games</button>
-          <button type="button" class="tab-btn" data-route="workspace/links" data-roles="admin,manager,editor,controller,data_manager" data-panel="links">OBS Links</button>
-          <button type="button" class="tab-btn" data-route="workspace/staff" data-roles="admin,manager,editor,controller,data_manager" data-panel="staff">Staff</button>
-          <button type="button" class="tab-btn" data-route="workspace/backup" data-roles="admin,manager" data-panel="backup">Backup</button>
+          <button type="button" class="tab-btn" data-route="workspace/teams" data-roles="admin,manager,data_manager" data-src="/dashboard/library.html" hidden>Teams</button>
+          <button type="button" class="tab-btn" data-route="workspace/games" data-roles="admin,manager" data-panel="games" hidden>Games</button>
+          <button type="button" class="tab-btn" data-route="workspace/links" data-roles="admin,manager" data-panel="links" hidden>OBS Links</button>
+          <button type="button" class="tab-btn" data-route="workspace/staff" data-roles="admin,manager" data-panel="staff" hidden>Staff</button>
+          <button type="button" class="tab-btn" data-route="workspace/backup" data-roles="admin,manager" data-panel="backup" hidden>Backup</button>
         </div>
       </nav>
 
@@ -288,7 +288,7 @@
     </main>
   </div>
 
-  <script src="/js/igloo-ui.js?v=3"></script>
-  <script src="/js/hub.js?v=3"></script>
+  <script src="/js/igloo-ui.js?v=4"></script>
+  <script src="/js/hub.js?v=4"></script>
 </body>
 </html>
