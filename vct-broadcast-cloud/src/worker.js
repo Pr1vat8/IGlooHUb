@@ -505,9 +505,9 @@ export default {
 
     if (env.ASSETS) {
       const assetUrl = new URL(request.url);
-      assetUrl.pathname = pathname === '/' ? '/index.html' : pathname;
+      assetUrl.pathname = pathname;
       const res = await env.ASSETS.fetch(new Request(assetUrl.toString(), request));
-      const isHtml = assetUrl.pathname.endsWith('.html');
+      const isHtml = pathname === '/' || pathname.endsWith('.html');
       return withSecurityHeaders(res, isHtml);
     }
 
