@@ -6,49 +6,51 @@ body.login-page {
   display: grid;
   place-items: center;
   font-family: var(--ig-font);
+  -webkit-font-smoothing: antialiased;
   background:
-    radial-gradient(circle at 18% 15%, rgba(255, 70, 85, 0.14), transparent 36%),
-    radial-gradient(circle at 82% 85%, rgba(52, 185, 223, 0.12), transparent 38%),
+    radial-gradient(circle at 20% 15%, rgba(255, 70, 85, 0.14), transparent 38%),
+    radial-gradient(circle at 80% 85%, rgba(56, 189, 248, 0.11), transparent 40%),
     var(--ig-bg);
   color: var(--ig-text);
-  padding: clamp(12px, 4vw, 24px);
+  padding: clamp(14px, 4vw, 28px);
 }
 
 .login-card {
   width: 100%;
-  max-width: 410px;
-  background: var(--ig-panel);
-  border: 1px solid var(--ig-border);
+  max-width: 416px;
+  background: linear-gradient(180deg, #141e2e 0%, var(--ig-panel) 100%);
+  border: 1px solid var(--ig-border-strong);
   border-top: 3px solid var(--ig-accent);
   border-radius: var(--ig-radius-md);
-  padding: clamp(22px, 5vw, 30px) clamp(20px, 5vw, 28px);
-  box-shadow: var(--ig-shadow-lg);
+  padding: clamp(24px, 5vw, 32px) clamp(22px, 5vw, 30px);
+  box-shadow: var(--ig-highlight), var(--ig-shadow-lg);
 }
 
 .login-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 13px;
   margin-bottom: 18px;
 }
 
 .login-badge {
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  background: var(--ig-accent);
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ig-accent) 100%, #fff 14%), var(--ig-accent));
   color: #fff;
   font-weight: 900;
-  font-size: 17px;
+  font-size: 16px;
   display: grid;
   place-items: center;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
   flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 18px color-mix(in srgb, var(--ig-accent) 34%, transparent);
 }
 
 .login-eyebrow {
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 10.5px;
+  font-weight: 700;
   letter-spacing: 1.5px;
   color: var(--ig-cyan);
   text-transform: uppercase;
@@ -57,49 +59,49 @@ body.login-page {
 .login-card h1 {
   margin: 2px 0 0;
   font-size: clamp(19px, 5vw, 22px);
-  letter-spacing: 0.2px;
+  letter-spacing: -0.02em;
 }
 
 .login-sub {
-  margin: 0 0 20px;
+  margin: 0 0 22px;
   color: var(--ig-muted);
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .login-fields {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .login-fields .ig-input {
   height: 42px;
-  font-size: 15px;
+  font-size: 14.5px;
 }
 
 .login-error {
-  margin-top: 12px;
+  margin-top: 14px;
   padding: 10px 12px;
   border-radius: var(--ig-radius-sm);
   background: rgba(240, 75, 90, 0.14);
   border: 1px solid rgba(240, 75, 90, 0.42);
-  color: #ffb4bc;
+  color: #fecdd3;
   font-size: 13px;
 }
 
 .login-submit {
-  margin-top: 18px;
+  margin-top: 20px;
   width: 100%;
   min-height: 44px;
   font-size: 14px;
 }
 
 .login-foot {
-  margin-top: 18px;
-  padding-top: 14px;
+  margin-top: 20px;
+  padding-top: 15px;
   border-top: 1px solid var(--ig-border);
   font-size: 12px;
   color: var(--ig-muted);
-  line-height: 1.5;
+  line-height: 1.55;
 }

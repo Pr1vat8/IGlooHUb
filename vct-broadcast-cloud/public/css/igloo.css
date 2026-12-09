@@ -1,30 +1,34 @@
-/* IglooHub Unified Design System Tokens & Components */
+/* IglooHub Commercial Design System Tokens & Components */
 :root {
   color-scheme: dark;
-  --ig-bg: #0b1017;
-  --ig-surface: #111824;
-  --ig-panel: #151f2e;
-  --ig-panel-alt: #0e1622;
-  --ig-border: #243349;
-  --ig-border-strong: #344763;
-  --ig-text: #eef3fb;
-  --ig-text-soft: #c8d5e8;
-  --ig-muted: #93a4bc;
+  --ig-bg: #080c12;
+  --ig-surface: #0d131d;
+  --ig-panel: #121a27;
+  --ig-panel-hover: #162030;
+  --ig-panel-alt: #0b1018;
+  --ig-border: rgba(148, 169, 201, 0.14);
+  --ig-border-strong: rgba(148, 169, 201, 0.26);
+  --ig-text: #f3f6fc;
+  --ig-text-soft: #c9d5e8;
+  --ig-muted: #8495ad;
   --ig-accent: #ff4655;
-  --ig-accent-hover: #ff5d6b;
-  --ig-gold: #f6c453;
-  --ig-cyan: #34b9df;
-  --ig-ok: #30d18c;
+  --ig-accent-hover: #ff5b69;
+  --ig-gold: #f5c451;
+  --ig-cyan: #38bdf8;
+  --ig-ok: #2dd496;
   --ig-danger: #f04b5a;
 
   --ig-font: Inter, "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
   --ig-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
 
-  --ig-radius-sm: 6px;
-  --ig-radius-md: 10px;
-  --ig-radius-lg: 14px;
-  --ig-shadow-md: 0 12px 32px rgba(0, 0, 0, 0.35);
-  --ig-shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.5);
+  --ig-radius-sm: 7px;
+  --ig-radius-md: 12px;
+  --ig-radius-lg: 16px;
+  --ig-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.24);
+  --ig-shadow-md: 0 12px 32px rgba(0, 0, 0, 0.38);
+  --ig-shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.58);
+  --ig-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --ig-ring: 0 0 0 3px color-mix(in srgb, var(--ig-accent) 24%, transparent);
 }
 
 *, *::before, *::after {
@@ -35,6 +39,12 @@
   display: none !important;
 }
 
+/* Subtle Thin Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 169, 201, 0.22) transparent;
+}
+
 /* Shared Buttons */
 .ig-btn {
   display: inline-flex;
@@ -42,44 +52,52 @@
   justify-content: center;
   gap: 6px;
   min-height: 36px;
-  padding: 6px 13px;
+  padding: 6px 14px;
   border-radius: var(--ig-radius-sm);
   border: 1px solid var(--ig-border-strong);
-  background: #1b273a;
+  background: #172132;
   color: var(--ig-text);
   font-family: var(--ig-font);
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.2;
+  letter-spacing: 0.01em;
   cursor: pointer;
   white-space: nowrap;
   text-decoration: none;
-  transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+  box-shadow: var(--ig-highlight);
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.08s ease;
 }
 
 .ig-btn:hover:not(:disabled) {
-  background: #23324a;
-  border-color: var(--ig-accent);
+  background: #1e2b40;
+  border-color: rgba(186, 206, 235, 0.42);
+}
+
+.ig-btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .ig-btn:focus-visible {
-  outline: 2px solid var(--ig-accent);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--ig-ring);
 }
 
 .ig-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
 .ig-btn-primary {
-  background: var(--ig-accent);
-  border-color: var(--ig-accent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ig-accent) 100%, #fff 8%), var(--ig-accent));
+  border-color: color-mix(in srgb, var(--ig-accent) 85%, #fff 15%);
   color: #fff;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 14px color-mix(in srgb, var(--ig-accent) 26%, transparent);
 }
 
 .ig-btn-primary:hover:not(:disabled) {
-  background: var(--ig-accent-hover);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ig-accent-hover) 100%, #fff 10%), var(--ig-accent-hover));
   border-color: var(--ig-accent-hover);
 }
 
@@ -87,33 +105,36 @@
   background: transparent;
   border-color: var(--ig-border);
   color: var(--ig-text-soft);
+  box-shadow: none;
 }
 
 .ig-btn-ghost:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.05);
+  border-color: var(--ig-border-strong);
   color: var(--ig-text);
 }
 
 .ig-btn-gold {
-  background: #352b12;
-  border-color: rgba(246, 196, 83, 0.65);
-  color: #ffe8a8;
+  background: rgba(245, 196, 81, 0.12);
+  border-color: rgba(245, 196, 81, 0.42);
+  color: #fde39b;
 }
 
 .ig-btn-gold:hover:not(:disabled) {
-  background: #463817;
+  background: rgba(245, 196, 81, 0.2);
   border-color: var(--ig-gold);
 }
 
 .ig-btn-danger {
-  background: rgba(240, 75, 90, 0.14);
-  border-color: rgba(240, 75, 90, 0.48);
-  color: #ffb3bc;
+  background: rgba(240, 75, 90, 0.12);
+  border-color: rgba(240, 75, 90, 0.38);
+  color: #ffb4bd;
 }
 
 .ig-btn-danger:hover:not(:disabled) {
-  background: rgba(240, 75, 90, 0.25);
+  background: rgba(240, 75, 90, 0.22);
   border-color: var(--ig-danger);
+  color: #fff;
 }
 
 .ig-btn-sm {
@@ -127,8 +148,9 @@
   background: var(--ig-panel);
   border: 1px solid var(--ig-border);
   border-radius: var(--ig-radius-md);
-  padding: 18px;
+  padding: 20px;
   min-width: 0;
+  box-shadow: var(--ig-highlight), var(--ig-shadow-sm);
 }
 
 .ig-card-head {
@@ -137,26 +159,28 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .ig-card h2 {
   margin: 0 0 4px;
   font-size: 16px;
-  font-weight: 800;
-  letter-spacing: -0.1px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ig-text);
 }
 
 .ig-card h3 {
   margin: 0 0 4px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
+  color: var(--ig-text);
 }
 
 .ig-muted {
   color: var(--ig-muted);
   font-size: 12.5px;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 /* Badges */
@@ -164,41 +188,42 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
+  padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.3px;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--ig-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.35px;
+  background: rgba(148, 169, 201, 0.1);
+  border: 1px solid rgba(148, 169, 201, 0.16);
+  color: var(--ig-text-soft);
   white-space: nowrap;
 }
 
 .ig-badge-ok {
-  background: rgba(48, 209, 140, 0.15);
-  color: var(--ig-ok);
-  border: 1px solid rgba(48, 209, 140, 0.35);
+  background: rgba(45, 212, 150, 0.12);
+  color: #6ee7b7;
+  border-color: rgba(45, 212, 150, 0.32);
 }
 
 .ig-badge-warn {
-  background: rgba(246, 196, 83, 0.14);
-  color: var(--ig-gold);
-  border: 1px solid rgba(246, 196, 83, 0.35);
+  background: rgba(245, 196, 81, 0.12);
+  color: #fde39b;
+  border-color: rgba(245, 196, 81, 0.34);
 }
 
 .ig-badge-accent {
-  background: rgba(255, 70, 85, 0.16);
-  color: #ff8e98;
-  border: 1px solid rgba(255, 70, 85, 0.4);
+  background: rgba(255, 70, 85, 0.14);
+  color: #ff99a2;
+  border-color: rgba(255, 70, 85, 0.38);
 }
 
 /* Form controls */
 .ig-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ig-text-soft);
   min-width: 0;
 }
@@ -208,54 +233,61 @@
   height: 38px;
   width: 100%;
   min-width: 0;
-  padding: 0 11px;
+  padding: 0 12px;
   border-radius: var(--ig-radius-sm);
   border: 1px solid var(--ig-border-strong);
   background: var(--ig-panel-alt);
   color: var(--ig-text);
   font-family: var(--ig-font);
   font-size: 13px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.ig-input:hover:not(:disabled),
+.ig-select:hover:not(:disabled) {
+  border-color: rgba(186, 206, 235, 0.38);
 }
 
 .ig-input:focus,
 .ig-select:focus {
-  outline: 2px solid var(--ig-accent);
-  border-color: transparent;
+  outline: none;
+  border-color: var(--ig-accent);
+  box-shadow: var(--ig-ring);
 }
 
 .ig-input:disabled {
-  opacity: 0.65;
+  opacity: 0.58;
   cursor: not-allowed;
 }
 
 /* Empty & Skeleton States */
 .ig-empty {
-  padding: 28px 18px;
+  padding: 32px 20px;
   text-align: center;
   border: 1px dashed var(--ig-border-strong);
   border-radius: var(--ig-radius-md);
   color: var(--ig-muted);
   font-size: 13px;
-  background: rgba(11, 16, 23, 0.45);
+  background: rgba(8, 12, 18, 0.5);
 }
 
 .ig-skeleton {
   height: 16px;
   border-radius: 4px;
-  background: linear-gradient(90deg, #182334 25%, #22324a 50%, #182334 75%);
+  background: linear-gradient(90deg, #131c2b 25%, #1c293e 50%, #131c2b 75%);
   background-size: 200% 100%;
 }
 
 /* Toast Notifications */
 .ig-toast-stack {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: 18px;
+  bottom: 18px;
   z-index: 9999;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: min(380px, calc(100vw - 32px));
+  max-width: min(380px, calc(100vw - 36px));
   pointer-events: none;
 }
 
@@ -264,40 +296,40 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 11px 14px;
-  border-radius: var(--ig-radius-sm);
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 9px;
   border: 1px solid var(--ig-border-strong);
-  background: #141e2e;
+  background: #131d2d;
   color: var(--ig-text);
   font-family: var(--ig-font);
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.4;
-  box-shadow: var(--ig-shadow-md);
+  box-shadow: var(--ig-highlight), var(--ig-shadow-md);
 }
 
 .ig-toast-ok {
-  border-color: rgba(48, 209, 140, 0.5);
-  background: #102a24;
-  color: #b2f5da;
+  border-color: rgba(45, 212, 150, 0.42);
+  background: #0e2620;
+  color: #a7f3d0;
 }
 
 .ig-toast-error {
-  border-color: rgba(240, 75, 90, 0.55);
-  background: #2f141c;
-  color: #ffc2c9;
+  border-color: rgba(240, 75, 90, 0.48);
+  background: #2b131a;
+  color: #fecdd3;
 }
 
 .ig-toast-close {
   border: 0;
   background: transparent;
   color: inherit;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1;
   cursor: pointer;
   padding: 2px 4px;
-  opacity: 0.75;
+  opacity: 0.7;
 }
 
 .ig-toast-close:hover {
@@ -312,7 +344,7 @@
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(5, 8, 13, 0.72);
+  background: rgba(4, 7, 12, 0.76);
 }
 
 .ig-modal {
@@ -321,8 +353,8 @@
   background: var(--ig-panel);
   border: 1px solid var(--ig-border-strong);
   border-radius: var(--ig-radius-md);
-  padding: 20px;
-  box-shadow: var(--ig-shadow-lg);
+  padding: 22px;
+  box-shadow: var(--ig-highlight), var(--ig-shadow-lg);
   color: var(--ig-text);
   font-family: var(--ig-font);
 }
@@ -330,14 +362,14 @@
 .ig-modal h3 {
   margin: 0 0 8px;
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .ig-modal p {
-  margin: 0 0 18px;
+  margin: 0 0 20px;
   color: var(--ig-muted);
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.55;
   white-space: pre-line;
 }
 
