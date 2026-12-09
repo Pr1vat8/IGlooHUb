@@ -1,5 +1,10 @@
 'use strict';
 (() => {
+  const shell = document.getElementById('hubShell');
+  const collapseBtn = document.getElementById('collapseBtn');
+  const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+  const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+  const mobilePageTitle = document.getElementById('mobilePageTitle');
   const frame = document.getElementById('activeToolFrame');
   const panels = {
     games: document.getElementById('gamesPanel'),
@@ -9,6 +14,35 @@
   };
   const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
   const headerGameSelect = document.getElementById('headerGameSelect');
+
+  function setSidebarCollapsed(collapsed) {
+    shell.classList.toggle('is-collapsed', collapsed);
+    if (collapseBtn) {
+      collapseBtn.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+      collapseBtn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    }
+    try { localStorage.setItem('igloohub_sidebar_collapsed', collapsed ? '1' : '0'); } catch (_) {}
+  }
+
+  function setMobileMenu(open) {
+    shell.classList.toggle('is-mobile-open', open);
+  }
+
+  if (localStorage.getItem('igloohub_sidebar_collapsed') === '1') {
+    setSidebarCollapsed(true);
+  }
+
+  if (collapseBtn) {
+    collapseBtn.addEventListener('click', () => {
+      if (window.innerWidth <= 820) {
+        setMobileMenu(false);
+      } else {
+        setSidebarCollapsed(!shell.classList.contains('is-collapsed'));
+      }
+    });
+  }
+  if (mobileMenuBtn) mobileMenuBtn.addEventListener('click', () => setMobileMenu(true));
+  if (sidebarBackdrop) sidebarBackdrop.addEventListener('click', () => setMobileMenu(false));
 
   const ROLE_LABELS = {
     admin: 'Super Admin',
@@ -315,6 +349,8 @@
     }
 
     tabBtns.forEach(b => b.classList.toggle('active', b === btn));
+    if (mobilePageTitle) mobilePageTitle.textContent = btn.title || btn.textContent.trim();
+    setMobileMenu(false);
 
     for (const p of Object.values(panels)) p.hidden = true;
     if (btn.dataset.panel) {
@@ -413,7 +449,7 @@
     currentUser = data.user;
     document.getElementById('profPass').value = '';
     document.getElementById('profCurrentPass').value = '';
-    document.getElementById('currentUser').textContent = `${currentUser.displayName || currentUser.username} · ${ROLE_LABELS[currentUser.role] || currentUser.role}`;
+    renderUserCard();
     setStatus('profStatus', 'Profile updated.');
     window.iglooUI.toast('Profile updated.', 'ok');
   });
@@ -675,6 +711,19 @@
     }
   });
 
+  function renderUserCard() {
+    if (!currentUser) return;
+    const name = currentUser.displayName || currentUser.username;
+    const roleLabel = ROLE_LABELS[currentUser.role] || currentUser.role;
+    const initials = name.trim().split(/\s+/).map(p => p[0]).join('').slice(0, 2).toUpperCase() || 'IG';
+    const av = document.getElementById('userAvatar');
+    const nm = document.getElementById('userName');
+    const rl = document.getElementById('userRole');
+    if (av) av.textContent = initials;
+    if (nm) nm.textContent = name;
+    if (rl) rl.textContent = roleLabel;
+  }
+
   function applyRoleVisibility(role) {
     document.querySelectorAll('[data-roles]').forEach(el => {
       const allowed = el.dataset.roles.split(',');
@@ -689,7 +738,7 @@
     const userPill = document.getElementById('currentUser');
     if (userPill) {
       const isOwner = ['admin', 'manager'].includes(role);
-      userPill.style.cursor = isOwner ? 'pointer' : 'default';
+      userPill.classList.toggle('is-static', !isOwner);
       userPill.title = isOwner ? 'Open Profile & Staff' : (ROLE_LABELS[role] || role);
     }
   }
@@ -703,7 +752,7 @@
         return;
       }
       currentUser = data.user;
-      document.getElementById('currentUser').textContent = `${currentUser.displayName || currentUser.username} · ${ROLE_LABELS[currentUser.role] || currentUser.role}`;
+      renderUserCard();
       document.getElementById('profUser').value = `${currentUser.username} (Workspace: ${currentUser.workspaceId})`;
       document.getElementById('profDisplay').value = currentUser.displayName || currentUser.username;
 

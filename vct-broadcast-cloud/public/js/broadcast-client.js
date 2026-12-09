@@ -1,5 +1,8 @@
 'use strict';
 (() => {
+  if (window.self !== window.top && document.body) {
+    document.body.classList.add('in-hub');
+  }
   if (typeof window.nodecg !== 'undefined') return;
 
   const pageParams = new URLSearchParams(location.search);
