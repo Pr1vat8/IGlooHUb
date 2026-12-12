@@ -1,6 +1,57 @@
 #include "pov_hub.hpp"
+#include <cstdlib>
+#include <cstring>
+
+#ifdef IGLOOHUB_HAS_LIBDATACHANNEL
+#include <rtc/rtc.hpp>
+#endif
 
 namespace igloohub {
+
+namespace {
+// Minimal dependency-free JSON field extractors for signaling control messages
+std::string json_get_string(const std::string& json, const char* key) {
+    const std::string needle = std::string("\"") + key + "\"";
+    const auto pos = json.find(needle);
+    if (pos == std::string::npos) return {};
+    const auto colon = json.find(':', pos + needle.size());
+    if (colon == std::string::npos) return {};
+    const auto q1 = json.find('"', colon + 1);
+    if (q1 == std::string::npos) return {};
+    std::string out;
+    for (size_t i = q1 + 1; i < json.size(); ++i) {
+        if (json[i] == '\\' && i + 1 < json.size()) {
+            out.push_back(json[++i]);
+        } else if (json[i] == '"') {
+            break;
+        } else {
+            out.push_back(json[i]);
+        }
+    }
+    return out;
+}
+
+int json_get_int(const std::string& json, const char* key, int fallback = 0) {
+    const std::string needle = std::string("\"") + key + "\"";
+    const auto pos = json.find(needle);
+    if (pos == std::string::npos) return fallback;
+    const auto colon = json.find(':', pos + needle.size());
+    if (colon == std::string::npos) return fallback;
+    return std::atoi(json.c_str() + colon + 1);
+}
+
+bool json_get_bool(const std::string& json, const char* key, bool fallback = false) {
+    const std::string needle = std::string("\"") + key + "\"";
+    const auto pos = json.find(needle);
+    if (pos == std::string::npos) return fallback;
+    const auto colon = json.find(':', pos + needle.size());
+    if (colon == std::string::npos) return fallback;
+    const auto rest = json.substr(colon + 1, 12);
+    if (rest.find("true") != std::string::npos) return true;
+    if (rest.find("false") != std::string::npos) return false;
+    return fallback;
+}
+} // namespace
 
 PovHub& PovHub::instance() {
     static PovHub hub;
@@ -28,6 +79,13 @@ void PovHub::start_all() {
 
 void PovHub::stop_all() {
     if (!started_.exchange(false)) return;
+#ifdef IGLOOHUB_HAS_LIBDATACHANNEL
+    if (signal_ws_) {
+        signal_ws_->close();
+        signal_ws_.reset();
+    }
+    for (auto& pc : peer_connections_) pc.reset();
+#endif
     for (auto& pipe : slots_) {
         if (pipe && pipe->transport) pipe->transport->stop();
         pipe.reset();
@@ -35,9 +93,75 @@ void PovHub::stop_all() {
 }
 
 void PovHub::set_signaling_url(const std::string& ws_url) {
+    if (ws_url == signaling_url_) return;
     signaling_url_ = ws_url;
-    // When built with libdatachannel, connect rtc::WebSocket to signaling_url_
-    // and dispatch incoming `pov_cut`, `audio_update`, and WebRTC `offer`/`ice` messages.
+#ifdef IGLOOHUB_HAS_LIBDATACHANNEL
+    if (signal_ws_) {
+        signal_ws_->close();
+        signal_ws_.reset();
+    }
+    if (signaling_url_.empty()) return;
+
+    signal_ws_ = std::make_shared<rtc::WebSocket>();
+    signal_ws_->onMessage([this](auto data) {
+        if (!std::holds_alternative<std::string>(data)) return;
+        const auto& msg = std::get<std::string>(data);
+        const std::string type = json_get_string(msg, "type");
+
+        if (type == "pov_cut") {
+            cut_to_slot(json_get_int(msg, "slot", 0));
+        } else if (type == "audio_update") {
+            const int s = json_get_int(msg, "slot", 0);
+            if (auto* pipe = slot(s)) {
+                pipe->game_audio.set_mix(json_get_int(msg, "gameAudioGain", 100), json_get_bool(msg, "gameAudioMuted", false));
+                pipe->mic_audio.set_mix(json_get_int(msg, "micAudioGain", 100), json_get_bool(msg, "micAudioMuted", false));
+            }
+        } else if (type == "offer") {
+            const int s = json_get_int(msg, "slot", 0);
+            const std::string sdp = json_get_string(msg, "sdp");
+            if (s < 1 || s > kMobileSlotCount || sdp.empty()) return;
+
+            rtc::Configuration cfg;
+            cfg.iceServers.emplace_back("stun:stun.l.google.com:19302");
+            auto pc = std::make_shared<rtc::PeerConnection>(cfg);
+            pc->onDataChannel([this, s](std::shared_ptr<rtc::DataChannel> dc) {
+                dc->onMessage([this, s](auto payload) {
+                    if (auto* bin = std::get_if<rtc::binary>(&payload)) {
+                        if (auto* pipe = slot(s); pipe && pipe->transport) {
+                            pipe->transport->on_datachannel_bytes(
+                                reinterpret_cast<const uint8_t*>(bin->data()),
+                                bin->size()
+                            );
+                        }
+                    }
+                });
+            });
+            pc->onLocalDescription([this, s](rtc::Description desc) {
+                if (signal_ws_ && signal_ws_->isOpen()) {
+                    const std::string answer = "{\"type\":\"answer\",\"slot\":" + std::to_string(s) +
+                        ",\"sdp\":\"" + std::string(desc) + "\"}";
+                    signal_ws_->send(answer);
+                }
+            });
+            pc->onLocalCandidate([this, s](rtc::Candidate cand) {
+                if (signal_ws_ && signal_ws_->isOpen()) {
+                    const std::string ice = "{\"type\":\"ice\",\"slot\":" + std::to_string(s) +
+                        ",\"candidate\":\"" + std::string(cand) + "\"}";
+                    signal_ws_->send(ice);
+                }
+            });
+            pc->setRemoteDescription(rtc::Description(sdp, rtc::Description::Type::Offer));
+            peer_connections_[s - 1] = std::move(pc);
+        } else if (type == "ice") {
+            const int s = json_get_int(msg, "slot", 0);
+            const std::string cand = json_get_string(msg, "candidate");
+            if (s >= 1 && s <= kMobileSlotCount && peer_connections_[s - 1] && !cand.empty()) {
+                peer_connections_[s - 1]->addRemoteCandidate(rtc::Candidate(cand));
+            }
+        }
+    });
+    signal_ws_->open(signaling_url_);
+#endif
 }
 
 void PovHub::cut_to_slot(int slot_num) {

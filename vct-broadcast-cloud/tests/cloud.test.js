@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createIglooServer } from '../src/local-server.js';
 import { safeNextPath } from '../src/auth.js';
 import { P1_MAGIC, P1_HEADER_SIZE, P1_STREAM, P1_FLAG, encodeP1Packet, decodeP1Header } from '../src/p1-protocol.js';
@@ -19,7 +21,8 @@ async function login(baseUrl, username, password) {
 }
 
 async function runTests() {
-  const testDataDir = 'D:/DevTools/gemini/tmp/igloohub-commercial-test-' + Date.now();
+  const tmpBase = process.platform === 'win32' ? 'D:/DevTools/gemini/tmp' : os.tmpdir();
+  const testDataDir = path.join(tmpBase, 'igloohub-commercial-test-' + Date.now());
   fs.mkdirSync(testDataDir, { recursive: true });
 
   // 0. Open-redirect helper check

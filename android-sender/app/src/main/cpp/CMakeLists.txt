@@ -12,6 +12,7 @@ set(IGLOOHUB_PROTOCOL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../protocol")
 
 add_library(igloohub_p1 SHARED
     p1_transport.cpp
+    audio_engine.cpp
     jni_bridge.cpp
 )
 

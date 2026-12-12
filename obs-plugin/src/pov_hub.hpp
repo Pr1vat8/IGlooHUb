@@ -9,6 +9,13 @@
 #include "opus_audio_decoder.hpp"
 #include "transport_receiver.hpp"
 
+#ifdef IGLOOHUB_HAS_LIBDATACHANNEL
+namespace rtc {
+class WebSocket;
+class PeerConnection;
+}
+#endif
+
 namespace igloohub {
 
 static constexpr int kMobileSlotCount = 8;
@@ -56,6 +63,10 @@ private:
     std::atomic<uint64_t> active_seq_{0};
     std::atomic<bool> started_{false};
     std::string signaling_url_;
+#ifdef IGLOOHUB_HAS_LIBDATACHANNEL
+    std::shared_ptr<rtc::WebSocket> signal_ws_;
+    std::array<std::shared_ptr<rtc::PeerConnection>, kMobileSlotCount> peer_connections_;
+#endif
 };
 
 } // namespace igloohub

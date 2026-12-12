@@ -2,9 +2,11 @@
 #include <memory>
 #include <string>
 #include "p1_transport.hpp"
+#include "audio_engine.hpp"
 
 namespace {
 std::unique_ptr<igloohub::android::P1Transport> g_transport;
+std::unique_ptr<igloohub::android::MicAudioEngine> g_mic;
 }
 
 extern "C" {
@@ -19,10 +21,13 @@ Java_com_igloohub_sender_NativeP1Bridge_nativeStart(
 
     if (!g_transport) g_transport = std::make_unique<igloohub::android::P1Transport>();
     g_transport->start(slot, host, static_cast<uint16_t>(port));
+    if (!g_mic) g_mic = std::make_unique<igloohub::android::MicAudioEngine>(g_transport.get());
+    g_mic->start();
 }
 
 JNIEXPORT void JNICALL
 Java_com_igloohub_sender_NativeP1Bridge_nativeStop(JNIEnv*, jobject) {
+    if (g_mic) g_mic->stop();
     if (g_transport) g_transport->stop();
 }
 
