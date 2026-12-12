@@ -8,8 +8,8 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext.h>
-#include <obs-module.h>
 }
+#include <obs-module.h>
 
 #ifdef IGLOOHUB_USE_D3D11VA
 #include <d3d11.h>

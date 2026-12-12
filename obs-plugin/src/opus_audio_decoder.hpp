@@ -8,9 +8,7 @@
 #include <opus/opus.h>
 #endif
 
-extern "C" {
 #include <obs-module.h>
-}
 
 namespace igloohub {
 
