@@ -1,10 +1,13 @@
 package com.igloohub.sender
 
+import android.Manifest
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjection
@@ -15,6 +18,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.view.Display
+import androidx.core.content.ContextCompat
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -63,30 +67,45 @@ class BroadcastForegroundService : Service() {
             intent?.getParcelableExtra(EXTRA_RESULT_DATA)
         }
 
+        if (resultData == null || resultCode != Activity.RESULT_OK) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         startAsForeground(slot)
 
         val mpm = getSystemService(MediaProjectionManager::class.java)
-        if (resultData != null) {
-            projection = mpm.getMediaProjection(resultCode, resultData)
-        }
+        projection = mpm.getMediaProjection(resultCode, resultData)
 
         NativeP1Bridge.nativeStart(slot, lanHost, 19000 + slot)
 
         projection?.let { proj ->
+            val mainHandler = Handler(Looper.getMainLooper())
+            // Required on Android 14+ (API 34/35) before createVirtualDisplay()
+            proj.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    stopSelf()
+                }
+            }, mainHandler)
+
             val dm = resources.displayMetrics
             videoPipeline = VideoEncoderPipeline(bitrateBps = bitrateMbps * 1_000_000).apply {
                 start(proj, dm.widthPixels, dm.heightPixels, dm.densityDpi)
             }
-            gameAudio = GameAudioCapture(proj).apply { start() }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                try {
+                    gameAudio = GameAudioCapture(proj).apply { start() }
+                } catch (_: Exception) {}
+            }
             displayManager = getSystemService(DisplayManager::class.java)
-            displayManager?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+            displayManager?.registerDisplayListener(displayListener, mainHandler)
         }
 
         if (signalUrl.isNotBlank()) {
             connectSignaling(signalUrl, slot, bitrateMbps)
         }
 
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun startAsForeground(slot: Int) {
@@ -97,11 +116,12 @@ class BroadcastForegroundService : Service() {
         )
         val notif = Notification.Builder(this, channelId)
             .setContentTitle("IglooHub POV Slot $slot Live")
-            .setContentText("Hardware H.265 + Dual Opus capture active")
+            .setContentText("Hardware H.265 + Dual Audio capture active")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasMic) {
             startForeground(
                 1001,
                 notif,
