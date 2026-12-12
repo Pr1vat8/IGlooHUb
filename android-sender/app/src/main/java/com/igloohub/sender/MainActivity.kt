@@ -37,9 +37,11 @@ class MainActivity : AppCompatActivity() {
 
     private val slotButtons = mutableListOf<TextView>()
     private val bitrateButtons = mutableListOf<Pair<Int, TextView>>()
+    private val modeButtons = mutableListOf<Pair<Boolean, TextView>>()
 
     private var selectedSlot = 1
     private var selectedBitrateMbps = 35
+    private var fullScreenMirror = true // true = DouWan/ApowerMirror full-screen + auto-rotate, false = single-app privacy
     private var isLive = false
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -102,6 +104,7 @@ class MainActivity : AppCompatActivity() {
         teleBattery = findViewById(R.id.teleBattery)
 
         loadPrefs()
+        buildModePills()
         buildSlotPills()
         buildBitratePills()
 
@@ -135,6 +138,44 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         uiHandler.removeCallbacks(telemetryTick)
         super.onDestroy()
+    }
+
+    private fun buildModePills() {
+        val row = findViewById<LinearLayout>(R.id.modeRow)
+        row.removeAllViews()
+        modeButtons.clear()
+
+        val modes = listOf(true to "Full Screen Mirror\n(Auto-Rotate)", false to "Single-App Privacy\n(Game Only)")
+        modes.forEachIndexed { idx, (isFull, label) ->
+            val btn = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                    marginEnd = if (idx == 0) dp(8) else 0
+                }
+                setOnClickListener {
+                    fullScreenMirror = isFull
+                    savePrefs()
+                    refreshModePills()
+                }
+            }
+            modeButtons.add(isFull to btn)
+            row.addView(btn)
+        }
+        refreshModePills()
+    }
+
+    private fun refreshModePills() {
+        for ((isFull, btn) in modeButtons) {
+            val active = isFull == fullScreenMirror
+            btn.setBackgroundResource(if (active) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary)
+            btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#C9D5E8"))
+        }
+        if (!isLive) {
+            primaryActionBtn.text = if (fullScreenMirror) "Start Screen Mirroring to OBS" else "Start Single-App POV Capture"
+        }
     }
 
     private fun buildSlotPills() {
@@ -223,7 +264,7 @@ class MainActivity : AppCompatActivity() {
             statusPill.text = "READY"
             statusPill.setBackgroundResource(R.drawable.bg_pill_idle)
             statusPill.setTextColor(Color.parseColor("#C9D5E8"))
-            primaryActionBtn.text = "Start Single-App POV Capture"
+            primaryActionBtn.text = if (fullScreenMirror) "Start Screen Mirroring to OBS" else "Start Single-App POV Capture"
             primaryActionBtn.setBackgroundResource(R.drawable.bg_btn_primary)
             liveTelemetryCard.visibility = View.GONE
             uiHandler.removeCallbacks(telemetryTick)
@@ -258,6 +299,7 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("igloohub_pov", MODE_PRIVATE)
         selectedSlot = prefs.getInt("slot", 1).coerceIn(1, 8)
         selectedBitrateMbps = prefs.getInt("bitrate", 35)
+        fullScreenMirror = prefs.getBoolean("full_screen_mirror", true)
         signalInput.setText(prefs.getString("signal", ""))
         lanInput.setText(prefs.getString("lan", ""))
     }
@@ -266,6 +308,7 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences("igloohub_pov", MODE_PRIVATE).edit()
             .putInt("slot", selectedSlot)
             .putInt("bitrate", selectedBitrateMbps)
+            .putBoolean("full_screen_mirror", fullScreenMirror)
             .putString("signal", signalInput.text.toString().trim())
             .putString("lan", lanInput.text.toString().trim())
             .apply()
@@ -275,7 +318,11 @@ class MainActivity : AppCompatActivity() {
     private fun launchSingleAppCapture() {
         val mpm = getSystemService(MediaProjectionManager::class.java)
         val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForUserChoice())
+            if (fullScreenMirror) {
+                mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            } else {
+                mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForUserChoice())
+            }
         } else {
             mpm.createScreenCaptureIntent()
         }

@@ -64,6 +64,18 @@ void PovHub::start_all() {
         const int slot_num = i + 1;
         auto pipe = std::make_unique<PhoneSlotPipeline>();
         pipe->slot = slot_num;
+        pipe->video.set_frame_callback([this, slot_num](const obs_source_frame& frame) {
+            if (auto* p = slot(slot_num)) {
+                if (auto* slot_src = p->video_source.load(std::memory_order_acquire)) {
+                    obs_source_output_video(slot_src, &frame);
+                }
+            }
+            if (active_slot_.load(std::memory_order_acquire) == slot_num) {
+                if (auto* sw = switcher_source_.load(std::memory_order_acquire)) {
+                    obs_source_output_video(sw, &frame);
+                }
+            }
+        });
         pipe->video.init(AV_CODEC_ID_HEVC); // Default H.265; auto-switches on P1 flags
         pipe->transport = std::make_unique<TransportReceiver>(
             slot_num,
@@ -164,6 +176,10 @@ void PovHub::set_signaling_url(const std::string& ws_url) {
 #endif
 }
 
+void PovHub::set_switcher_source(obs_source_t* source) {
+    switcher_source_.store(source, std::memory_order_release);
+}
+
 void PovHub::cut_to_slot(int slot_num) {
     if (slot_num < 0 || slot_num > kMobileSlotCount) return;
     active_slot_.store(slot_num, std::memory_order_release);
@@ -173,13 +189,6 @@ void PovHub::cut_to_slot(int slot_num) {
 PhoneSlotPipeline* PovHub::slot(int slot_num) {
     if (slot_num < 1 || slot_num > kMobileSlotCount) return nullptr;
     return slots_[slot_num - 1].get();
-}
-
-DecodedGpuFrame PovHub::active_frame_gfx() {
-    const int s = active_slot_.load(std::memory_order_acquire);
-    auto* pipe = slot(s);
-    if (!pipe) return {};
-    return pipe->video.latest_frame_gfx();
 }
 
 void PovHub::on_p1_packet(int slot_num, const p1_packet_header_t& hdr, const uint8_t* payload) {
@@ -199,8 +208,14 @@ void PovHub::on_p1_packet(int slot_num, const p1_packet_header_t& hdr, const uin
             break;
         }
         case P1_STREAM_GAME_AUDIO: {
+            const bool is_opus = (hdr.flags & P1_FLAG_AUDIO_OPUS) != 0;
             if (auto* src = pipe->video_source.load(std::memory_order_acquire)) {
-                pipe->game_audio.decode_and_push(src, payload, hdr.payload_len, hdr.pts_us, (hdr.flags & P1_FLAG_AUDIO_OPUS) != 0);
+                pipe->game_audio.decode_and_push(src, payload, hdr.payload_len, hdr.pts_us, is_opus);
+            }
+            if (active_slot_.load(std::memory_order_acquire) == slot_num) {
+                if (auto* sw = switcher_source_.load(std::memory_order_acquire)) {
+                    pipe->game_audio.decode_and_push(sw, payload, hdr.payload_len, hdr.pts_us, is_opus);
+                }
             }
             break;
         }

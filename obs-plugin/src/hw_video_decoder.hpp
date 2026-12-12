@@ -2,74 +2,55 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
-#include <vector>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext.h>
+#include <libavutil/imgutils.h>
 }
 #include <obs-module.h>
 
-#ifdef IGLOOHUB_USE_D3D11VA
-#include <d3d11.h>
-#include <dxgi.h>
-#endif
-
 namespace igloohub {
 
-struct DecodedGpuFrame {
-    gs_texture_t* texture = nullptr;
-    uint32_t width = 0;
-    uint32_t height = 0;
-    uint64_t pts_us = 0;
-};
-
 /**
- * Hardware-accelerated H.265 / H.264 / AV1 video decoder.
- * - Windows: FFmpeg D3D11VA -> shared ID3D11Texture2D -> gs_texture_open_shared() (zero-copy GPU).
- * - Linux/Fallback: VA-API / NV12 frame path.
- * - Holds the last valid GPU texture during brief transport failover drops.
+ * Low-latency hardware-accelerated H.265 / H.264 / AV1 video decoder.
+ * Uses FFmpeg D3D11VA on Windows (VA-API on Linux) with automatic software fallback,
+ * outputting NV12 / I420 frames directly into OBS's GPU color-conversion pipeline
+ * via obs_source_output_video() for 100% reliable portrait & landscape mirroring.
  */
 class HwVideoDecoder {
 public:
+    using FrameCallback = std::function<void(const obs_source_frame& frame)>;
+
     HwVideoDecoder() = default;
     ~HwVideoDecoder();
 
     bool init(AVCodecID codec_id);
     void shutdown();
 
-    /**
-     * Decodes a single Annex-B elementary bitstream packet from P1_STREAM_VIDEO.
-     * Returns true if a new GPU frame is ready to be swapped in.
-     */
-    bool decode_packet(const uint8_t* data, size_t len, uint64_t pts_us, bool is_keyframe);
+    void set_frame_callback(FrameCallback cb);
 
-    /** Returns the latest valid GPU texture (held across reconnects). Must be called on OBS graphics thread. */
-    DecodedGpuFrame latest_frame_gfx();
+    /** Decodes a single Annex-B elementary bitstream packet from P1_STREAM_VIDEO. */
+    bool decode_packet(const uint8_t* data, size_t len, uint64_t pts_us, bool is_keyframe);
 
     AVCodecID current_codec() const { return codec_id_; }
     uint64_t decoded_frames() const { return decoded_frames_.load(std::memory_order_relaxed); }
 
 private:
     bool ensure_hw_device();
-    void update_shared_texture_from_frame(AVFrame* frame, uint64_t pts_us);
+    void emit_obs_frame(AVFrame* src_frame, uint64_t pts_us);
 
     AVCodecID codec_id_ = AV_CODEC_ID_NONE;
     AVCodecContext* ctx_ = nullptr;
     AVBufferRef* hw_device_ctx_ = nullptr;
     AVFrame* frame_ = nullptr;
+    AVFrame* sw_frame_ = nullptr;
     AVPacket* pkt_ = nullptr;
 
-    std::mutex tex_mutex_;
-    uint32_t width_ = 0;
-    uint32_t height_ = 0;
-    uint64_t last_pts_us_ = 0;
-    gs_texture_t* obs_texture_ = nullptr;
-#ifdef IGLOOHUB_USE_D3D11VA
-    HANDLE shared_handle_ = nullptr;
-    bool handle_dirty_ = false;
-#endif
+    std::mutex cb_mutex_;
+    FrameCallback on_frame_;
     std::atomic<uint64_t> decoded_frames_{0};
 };
 

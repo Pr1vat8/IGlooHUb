@@ -47,19 +47,20 @@ public:
     void stop_all();
 
     void set_signaling_url(const std::string& ws_url);
+    void set_switcher_source(obs_source_t* source);
     void cut_to_slot(int slot);
     int active_slot() const { return active_slot_.load(std::memory_order_acquire); }
     uint64_t active_seq() const { return active_seq_.load(std::memory_order_acquire); }
 
     PhoneSlotPipeline* slot(int slot_num);
-    DecodedGpuFrame active_frame_gfx();
 
 private:
     PovHub() = default;
     void on_p1_packet(int slot_num, const p1_packet_header_t& hdr, const uint8_t* payload);
 
     std::array<std::unique_ptr<PhoneSlotPipeline>, kMobileSlotCount> slots_;
-    std::atomic<int> active_slot_{0};
+    std::atomic<obs_source_t*> switcher_source_{nullptr};
+    std::atomic<int> active_slot_{1}; // Default Slot 1 for instant DouWan/ApowerMirror-style mirroring
     std::atomic<uint64_t> active_seq_{0};
     std::atomic<bool> started_{false};
     std::string signaling_url_;

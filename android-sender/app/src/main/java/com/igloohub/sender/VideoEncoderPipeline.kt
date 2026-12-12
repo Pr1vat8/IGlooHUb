@@ -12,22 +12,57 @@ import android.os.Handler
 import android.os.HandlerThread
 
 /**
- * Zero-copy hardware H.265 (with H.264 fallback) video pipeline:
- *   MediaProjection -> VirtualDisplay -> MediaCodec.createInputSurface() -> Direct ByteBuffer -> C++ P1Transport
+ * Zero-copy hardware H.265 (with H.264 fallback) video pipeline supporting
+ * DouWan / ApowerMirror-style automatic Portrait <-> Landscape reconfiguration
+ * without tearing down MediaProjection.
  */
 class VideoEncoderPipeline(
-    private val width: Int = 1920,
-    private val height: Int = 1080,
+    private val maxLongSide: Int = 1920,
     private val fps: Int = 60,
     private val bitrateBps: Int = 35_000_000,
     private val preferHevc: Boolean = true
 ) {
+    private var projection: MediaProjection? = null
     private var codec: MediaCodec? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var handlerThread: HandlerThread? = null
     private var isHevc = preferHevc
+    private var currentW = 0
+    private var currentH = 0
+    private var currentDpi = 320
 
-    fun start(projection: MediaProjection, densityDpi: Int) {
+    private fun align16(v: Int): Int = maxOf(64, (v / 16) * 16)
+
+    private fun computeSize(displayW: Int, displayH: Int): Pair<Int, Int> {
+        val longSide = maxOf(displayW, displayH).coerceAtLeast(1)
+        val scale = minOf(1.0f, maxLongSide.toFloat() / longSide.toFloat())
+        return align16((displayW * scale).toInt()) to align16((displayH * scale).toInt())
+    }
+
+    @Synchronized
+    fun start(proj: MediaProjection, displayWidth: Int, displayHeight: Int, densityDpi: Int) {
+        projection = proj
+        currentDpi = densityDpi
+        val (w, h) = computeSize(displayWidth, displayHeight)
+        startInternal(w, h)
+    }
+
+    /** Seamlessly reconfigures encoder + VirtualDisplay on Portrait <-> Landscape rotation. */
+    @Synchronized
+    fun onDisplaySizeChanged(displayWidth: Int, displayHeight: Int, densityDpi: Int) {
+        if (projection == null) return
+        currentDpi = densityDpi
+        val (w, h) = computeSize(displayWidth, displayHeight)
+        if (w == currentW && h == currentH) return
+        stopEncoderOnly()
+        startInternal(w, h)
+    }
+
+    private fun startInternal(width: Int, height: Int) {
+        val proj = projection ?: return
+        currentW = width
+        currentH = height
+
         val mime = if (preferHevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
         val encoder = try {
             isHevc = preferHevc
@@ -45,14 +80,16 @@ class VideoEncoderPipeline(
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1) // 1s IDR for instant POV switching
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             }
-            setInteger(MediaFormat.KEY_PRIORITY, 0) // Real-time encoder priority
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
         }
 
-        handlerThread = HandlerThread("IglooHubVideoEnc").apply { start() }
+        if (handlerThread == null) {
+            handlerThread = HandlerThread("IglooHubVideoEnc").apply { start() }
+        }
         val handler = Handler(handlerThread!!.looper)
 
         encoder.setCallback(object : MediaCodec.Callback() {
@@ -84,11 +121,11 @@ class VideoEncoderPipeline(
         val inputSurface = encoder.createInputSurface()
         encoder.start()
 
-        virtualDisplay = projection.createVirtualDisplay(
-            "IglooHubPOV",
+        virtualDisplay = proj.createVirtualDisplay(
+            "IglooHubMirror",
             width,
             height,
-            densityDpi,
+            currentDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             inputSurface,
             null,
@@ -97,18 +134,25 @@ class VideoEncoderPipeline(
         codec = encoder
     }
 
-    /** Triggers an immediate hardware IDR keyframe when requested by IglooHub or OBS. */
     fun requestSyncFrame() {
         val params = Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }
         try { codec?.setParameters(params) } catch (_: Exception) {}
     }
 
-    fun stop() {
+    private fun stopEncoderOnly() {
         try { virtualDisplay?.release() } catch (_: Exception) {}
         try { codec?.stop(); codec?.release() } catch (_: Exception) {}
-        handlerThread?.quitSafely()
         virtualDisplay = null
         codec = null
+    }
+
+    @Synchronized
+    fun stop() {
+        stopEncoderOnly()
+        handlerThread?.quitSafely()
         handlerThread = null
+        projection = null
+        currentW = 0
+        currentH = 0
     }
 }

@@ -6,11 +6,15 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.view.Display
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -25,8 +29,19 @@ class BroadcastForegroundService : Service() {
     private var videoPipeline: VideoEncoderPipeline? = null
     private var gameAudio: GameAudioCapture? = null
     private var signalWs: WebSocket? = null
+    private var displayManager: DisplayManager? = null
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
     private val telemetryExec = Executors.newSingleThreadScheduledExecutor()
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != Display.DEFAULT_DISPLAY) return
+            val dm = resources.displayMetrics
+            videoPipeline?.onDisplaySizeChanged(dm.widthPixels, dm.heightPixels, dm.densityDpi)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -58,11 +73,13 @@ class BroadcastForegroundService : Service() {
         NativeP1Bridge.nativeStart(slot, lanHost, 19000 + slot)
 
         projection?.let { proj ->
-            val dpi = resources.displayMetrics.densityDpi
+            val dm = resources.displayMetrics
             videoPipeline = VideoEncoderPipeline(bitrateBps = bitrateMbps * 1_000_000).apply {
-                start(proj, dpi)
+                start(proj, dm.widthPixels, dm.heightPixels, dm.densityDpi)
             }
             gameAudio = GameAudioCapture(proj).apply { start() }
+            displayManager = getSystemService(DisplayManager::class.java)
+            displayManager?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
         }
 
         if (signalUrl.isNotBlank()) {
@@ -134,6 +151,7 @@ class BroadcastForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        try { displayManager?.unregisterDisplayListener(displayListener) } catch (_: Exception) {}
         telemetryExec.shutdownNow()
         signalWs?.close(1000, "Stopped")
         gameAudio?.stop()
