@@ -1,0 +1,155 @@
+package com.igloohub.sender
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.IBinder
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+class BroadcastForegroundService : Service() {
+    private var projection: MediaProjection? = null
+    private var videoPipeline: VideoEncoderPipeline? = null
+    private var gameAudio: GameAudioCapture? = null
+    private var signalWs: WebSocket? = null
+    private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
+    private val telemetryExec = Executors.newSingleThreadScheduledExecutor()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val slot = intent?.getIntExtra(EXTRA_SLOT, 1)?.coerceIn(1, 8) ?: 1
+        val signalUrl = intent?.getStringExtra(EXTRA_SIGNAL_URL).orEmpty()
+        val lanHost = intent?.getStringExtra(EXTRA_LAN_HOST).orEmpty()
+        val bitrateMbps = intent?.getIntExtra(EXTRA_BITRATE_MBPS, 35) ?: 35
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
+        val resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA)
+        }
+
+        startAsForeground(slot)
+
+        val mpm = getSystemService(MediaProjectionManager::class.java)
+        if (resultData != null) {
+            projection = mpm.getMediaProjection(resultCode, resultData)
+        }
+
+        NativeP1Bridge.nativeStart(slot, lanHost, 19000 + slot)
+
+        projection?.let { proj ->
+            val dpi = resources.displayMetrics.densityDpi
+            videoPipeline = VideoEncoderPipeline(bitrateBps = bitrateMbps * 1_000_000).apply {
+                start(proj, dpi)
+            }
+            gameAudio = GameAudioCapture(proj).apply { start() }
+        }
+
+        if (signalUrl.isNotBlank()) {
+            connectSignaling(signalUrl, slot, bitrateMbps)
+        }
+
+        return START_STICKY
+    }
+
+    private fun startAsForeground(slot: Int) {
+        val channelId = "igloohub_pov_capture"
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(channelId, "IglooHub POV Capture", NotificationManager.IMPORTANCE_LOW)
+        )
+        val notif = Notification.Builder(this, channelId)
+            .setContentTitle("IglooHub POV Slot $slot Live")
+            .setContentText("Hardware H.265 + Dual Opus capture active")
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                1001,
+                notif,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            )
+        } else {
+            startForeground(1001, notif)
+        }
+    }
+
+    private fun connectSignaling(url: String, slot: Int, bitrateMbps: Int) {
+        val req = Request.Builder().url(url).build()
+        signalWs = http.newWebSocket(req, object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                try {
+                    val obj = JSONObject(text)
+                    if (obj.optString("type") == "keyframe_request") {
+                        videoPipeline?.requestSyncFrame()
+                    }
+                } catch (_: Exception) {}
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = Unit
+        })
+
+        // Emit lightweight telemetry every 2 seconds to IglooHub Mobile POV dashboard
+        telemetryExec.scheduleAtFixedRate({
+            val transport = when (NativeP1Bridge.nativeActiveTransport()) {
+                1 -> "usb"
+                2 -> "lan"
+                3 -> "wan"
+                else -> "wan"
+            }
+            val bm = getSystemService(BatteryManager::class.java)
+            val battery = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val payload = JSONObject()
+                .put("type", "telemetry")
+                .put("slot", slot)
+                .put("transport", transport)
+                .put("codec", "h265")
+                .put("bitrateKbps", bitrateMbps * 1000)
+                .put("fps", 60)
+                .put("deviceName", Build.MODEL)
+                .put("batteryPct", battery)
+            signalWs?.send(payload.toString())
+        }, 1, 2, TimeUnit.SECONDS)
+    }
+
+    override fun onDestroy() {
+        telemetryExec.shutdownNow()
+        signalWs?.close(1000, "Stopped")
+        gameAudio?.stop()
+        videoPipeline?.stop()
+        NativeP1Bridge.nativeStop()
+        projection?.stop()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_STOP = "com.igloohub.sender.STOP"
+        const val EXTRA_SLOT = "slot"
+        const val EXTRA_SIGNAL_URL = "signal_url"
+        const val EXTRA_LAN_HOST = "lan_host"
+        const val EXTRA_BITRATE_MBPS = "bitrate_mbps"
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_RESULT_DATA = "result_data"
+    }
+}
