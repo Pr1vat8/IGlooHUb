@@ -1,5 +1,9 @@
 #include "pov_hub.hpp"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
+
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE("igloohub-mobile-pov", "en-US")
 
@@ -125,6 +129,10 @@ uint32_t slot_height(void* data) { return static_cast<SlotContext*>(data)->heigh
 } // namespace
 
 bool obs_module_load(void) {
+#ifdef _WIN32
+    WSADATA wsa{};
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
     igloohub::PovHub::instance().start_all();
 
     obs_source_info switcher{};
@@ -169,4 +177,7 @@ bool obs_module_load(void) {
 
 void obs_module_unload(void) {
     igloohub::PovHub::instance().stop_all();
+#ifdef _WIN32
+    WSACleanup();
+#endif
 }

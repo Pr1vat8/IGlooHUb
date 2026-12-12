@@ -200,13 +200,13 @@ void PovHub::on_p1_packet(int slot_num, const p1_packet_header_t& hdr, const uin
         }
         case P1_STREAM_GAME_AUDIO: {
             if (auto* src = pipe->video_source.load(std::memory_order_acquire)) {
-                pipe->game_audio.decode_and_push(src, payload, hdr.payload_len, hdr.pts_us);
+                pipe->game_audio.decode_and_push(src, payload, hdr.payload_len, hdr.pts_us, (hdr.flags & P1_FLAG_AUDIO_OPUS) != 0);
             }
             break;
         }
         case P1_STREAM_MIC_AUDIO: {
             if (auto* mic = pipe->mic_source.load(std::memory_order_acquire)) {
-                pipe->mic_audio.decode_and_push(mic, payload, hdr.payload_len, hdr.pts_us);
+                pipe->mic_audio.decode_and_push(mic, payload, hdr.payload_len, hdr.pts_us, (hdr.flags & P1_FLAG_AUDIO_OPUS) != 0);
             }
             break;
         }

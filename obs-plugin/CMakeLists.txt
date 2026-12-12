@@ -5,13 +5,12 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Shared 16-byte P1 wire protocol header
 set(IGLOOHUB_PROTOCOL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../protocol")
 
-find_package(libobs REQUIRED)
-find_package(FFmpeg REQUIRED COMPONENTS avcodec avutil)
-find_package(Opus REQUIRED)
-find_package(LibDataChannel QUIET)
+# Option A: Direct SDK paths (used by CI with official OBS Studio 33 + obs-deps)
+set(OBS_INCLUDE_DIR "" CACHE PATH "Path to libobs headers directory")
+set(OBS_LIB "" CACHE FILEPATH "Path to obs.lib import library")
+set(OBS_DEPS_DIR "" CACHE PATH "Path to extracted obs-deps directory (include/ and lib/)")
 
 add_library(igloohub-mobile-pov MODULE
     src/obs_plugin_main.cpp
@@ -23,16 +22,38 @@ add_library(igloohub-mobile-pov MODULE
 target_include_directories(igloohub-mobile-pov PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${IGLOOHUB_PROTOCOL_DIR}"
-    ${FFMPEG_INCLUDE_DIRS}
 )
 
-target_link_libraries(igloohub-mobile-pov PRIVATE
-    OBS::libobs
-    FFmpeg::avcodec
-    FFmpeg::avutil
-    Opus::opus
-)
+if(OBS_INCLUDE_DIR AND OBS_LIB)
+    target_include_directories(igloohub-mobile-pov PRIVATE "${OBS_INCLUDE_DIR}")
+    target_link_libraries(igloohub-mobile-pov PRIVATE "${OBS_LIB}")
+else()
+    find_package(libobs REQUIRED)
+    target_link_libraries(igloohub-mobile-pov PRIVATE OBS::libobs)
+endif()
 
+if(OBS_DEPS_DIR)
+    target_include_directories(igloohub-mobile-pov PRIVATE "${OBS_DEPS_DIR}/include")
+    find_library(AVCODEC_LIB NAMES avcodec PATHS "${OBS_DEPS_DIR}/lib" "${OBS_DEPS_DIR}/bin" REQUIRED)
+    find_library(AVUTIL_LIB NAMES avutil PATHS "${OBS_DEPS_DIR}/lib" "${OBS_DEPS_DIR}/bin" REQUIRED)
+    find_library(OPUS_LIB NAMES opus PATHS "${OBS_DEPS_DIR}/lib" "${OBS_DEPS_DIR}/bin")
+    target_link_libraries(igloohub-mobile-pov PRIVATE "${AVCODEC_LIB}" "${AVUTIL_LIB}")
+    if(OPUS_LIB)
+        target_link_libraries(igloohub-mobile-pov PRIVATE "${OPUS_LIB}")
+        target_compile_definitions(igloohub-mobile-pov PRIVATE IGLOOHUB_HAS_OPUS=1)
+    endif()
+else()
+    find_package(FFmpeg REQUIRED COMPONENTS avcodec avutil)
+    find_package(Opus QUIET)
+    target_include_directories(igloohub-mobile-pov PRIVATE ${FFMPEG_INCLUDE_DIRS})
+    target_link_libraries(igloohub-mobile-pov PRIVATE FFmpeg::avcodec FFmpeg::avutil)
+    if(TARGET Opus::opus)
+        target_link_libraries(igloohub-mobile-pov PRIVATE Opus::opus)
+        target_compile_definitions(igloohub-mobile-pov PRIVATE IGLOOHUB_HAS_OPUS=1)
+    endif()
+endif()
+
+find_package(LibDataChannel QUIET)
 if(TARGET LibDataChannel::LibDataChannel)
     target_link_libraries(igloohub-mobile-pov PRIVATE LibDataChannel::LibDataChannel)
     target_compile_definitions(igloohub-mobile-pov PRIVATE IGLOOHUB_HAS_LIBDATACHANNEL=1)

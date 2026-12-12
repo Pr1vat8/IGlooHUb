@@ -53,7 +53,7 @@ class GameAudioCapture(private val projection: MediaProjection) {
                     val ptsUs = System.nanoTime() / 1000L
                     NativeP1Bridge.nativePushDirectBuffer(
                         NativeP1Bridge.STREAM_GAME_AUDIO,
-                        NativeP1Bridge.FLAG_OPUS,
+                        0, // 48 kHz stereo 16-bit PCM
                         ptsUs,
                         directBuf,
                         0,

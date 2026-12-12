@@ -56,7 +56,7 @@ oboe::DataCallbackResult MicAudioEngine::onAudioReady(
     const size_t bytes = static_cast<size_t>(numFrames) * 2 * sizeof(int16_t);
     transport_->enqueue(
         P1_STREAM_MIC_AUDIO,
-        P1_FLAG_AUDIO_OPUS,
+        0, // 48 kHz stereo 16-bit PCM
         now_us,
         static_cast<const uint8_t*>(audioData),
         bytes
