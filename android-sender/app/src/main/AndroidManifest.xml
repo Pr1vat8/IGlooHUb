@@ -10,9 +10,9 @@
 
     <application
         android:allowBackup="false"
-        android:label="IglooHub POV Sender"
+        android:label="IglooHub POV"
         android:supportsRtl="true"
-        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
+        android:theme="@style/Theme.IglooHubSender">
 
         <activity
             android:name=".MainActivity"

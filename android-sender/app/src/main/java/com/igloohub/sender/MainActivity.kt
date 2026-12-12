@@ -3,11 +3,18 @@ package com.igloohub.sender
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -15,16 +22,44 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 
-/**
- * Minimal-overhead Android pairing & launch activity.
- * Supports `igloohub://pair?signal=...&slot=N` deep links from IglooHub Mobile POV Pair modal
- * and Android 14+ single-app capture via MediaProjectionConfig.createConfigForUserChoice().
- */
 class MainActivity : AppCompatActivity() {
-    private lateinit var slotInput: EditText
+    private lateinit var statusPill: TextView
+    private lateinit var pairStatusText: TextView
     private lateinit var signalInput: EditText
     private lateinit var lanInput: EditText
-    private lateinit var statusText: TextView
+    private lateinit var advancedContainer: LinearLayout
+    private lateinit var toggleAdvancedBtn: TextView
+    private lateinit var primaryActionBtn: Button
+    private lateinit var liveTelemetryCard: LinearLayout
+    private lateinit var teleTransport: TextView
+    private lateinit var teleCodec: TextView
+    private lateinit var teleBattery: TextView
+
+    private val slotButtons = mutableListOf<TextView>()
+    private val bitrateButtons = mutableListOf<Pair<Int, TextView>>()
+
+    private var selectedSlot = 1
+    private var selectedBitrateMbps = 35
+    private var isLive = false
+
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val telemetryTick = object : Runnable {
+        override fun run() {
+            if (!isLive) return
+            val transport = when (NativeP1Bridge.nativeActiveTransport()) {
+                1 -> "USB"
+                2 -> "5GHz LAN"
+                3 -> "WAN P2P"
+                else -> "CLOUD"
+            }
+            val bm = getSystemService(BatteryManager::class.java)
+            val pct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+            teleTransport.text = transport
+            teleCodec.text = "H.265 · ${selectedBitrateMbps}M"
+            teleBattery.text = if (pct in 0..100) "$pct%" else "--%"
+            uiHandler.postDelayed(this, 2000)
+        }
+    }
 
     private val requestMicPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -34,83 +69,218 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            savePrefs()
             val svc = Intent(this, BroadcastForegroundService::class.java).apply {
-                putExtra(BroadcastForegroundService.EXTRA_SLOT, slotInput.text.toString().toIntOrNull() ?: 1)
+                putExtra(BroadcastForegroundService.EXTRA_SLOT, selectedSlot)
                 putExtra(BroadcastForegroundService.EXTRA_SIGNAL_URL, signalInput.text.toString().trim())
                 putExtra(BroadcastForegroundService.EXTRA_LAN_HOST, lanInput.text.toString().trim())
-                putExtra(BroadcastForegroundService.EXTRA_BITRATE_MBPS, 35)
+                putExtra(BroadcastForegroundService.EXTRA_BITRATE_MBPS, selectedBitrateMbps)
                 putExtra(BroadcastForegroundService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(BroadcastForegroundService.EXTRA_RESULT_DATA, result.data)
             }
             startForegroundService(svc)
-            statusText.text = "Live on Slot ${slotInput.text} (H.265 · 35 Mbps · Single-App Privacy)"
+            setLiveUi(true)
         } else {
-            statusText.text = "Screen capture permission cancelled."
+            pairStatusText.text = "Capture permission cancelled."
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 64, 48, 48)
-        }
-        val title = TextView(this).apply {
-            text = "IglooHub Mobile POV Sender"
-            textSize = 20f
-        }
-        slotInput = EditText(this).apply { hint = "Slot (1-8)"; setText("1") }
-        signalInput = EditText(this).apply { hint = "Paste IglooHub Pair URI or WSS URL" }
-        lanInput = EditText(this).apply { hint = "Optional 5GHz LAN PC IP (USB works automatically)" }
-        statusText = TextView(this).apply { text = "Ready to pair with IglooHub." }
+        statusPill = findViewById(R.id.statusPill)
+        pairStatusText = findViewById(R.id.pairStatusText)
+        signalInput = findViewById(R.id.signalInput)
+        lanInput = findViewById(R.id.lanInput)
+        advancedContainer = findViewById(R.id.advancedContainer)
+        toggleAdvancedBtn = findViewById(R.id.toggleAdvancedBtn)
+        primaryActionBtn = findViewById(R.id.primaryActionBtn)
+        liveTelemetryCard = findViewById(R.id.liveTelemetryCard)
+        teleTransport = findViewById(R.id.teleTransport)
+        teleCodec = findViewById(R.id.teleCodec)
+        teleBattery = findViewById(R.id.teleBattery)
 
-        val startBtn = Button(this).apply {
-            text = "Start Single-App POV Capture"
-            setOnClickListener { requestMicPermission.launch(Manifest.permission.RECORD_AUDIO) }
+        loadPrefs()
+        buildSlotPills()
+        buildBitratePills()
+
+        toggleAdvancedBtn.setOnClickListener {
+            val showing = advancedContainer.visibility == View.VISIBLE
+            advancedContainer.visibility = if (showing) View.GONE else View.VISIBLE
+            toggleAdvancedBtn.text = if (showing) "Settings" else "Hide"
         }
-        val stopBtn = Button(this).apply {
-            text = "Stop Capture"
-            setOnClickListener {
-                startService(Intent(this@MainActivity, BroadcastForegroundService::class.java).apply {
+
+        primaryActionBtn.setOnClickListener {
+            if (isLive) {
+                startService(Intent(this, BroadcastForegroundService::class.java).apply {
                     action = BroadcastForegroundService.ACTION_STOP
                 })
-                statusText.text = "Stopped."
+                setLiveUi(false)
+            } else {
+                requestMicPermission.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
 
-        root.addView(title)
-        root.addView(slotInput)
-        root.addView(signalInput)
-        root.addView(lanInput)
-        root.addView(startBtn)
-        root.addView(stopBtn)
-        root.addView(statusText)
-        setContentView(root)
-
         applyDeepLink(intent?.data)
+        refreshPairStatus()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         applyDeepLink(intent.data)
+        refreshPairStatus()
+    }
+
+    override fun onDestroy() {
+        uiHandler.removeCallbacks(telemetryTick)
+        super.onDestroy()
+    }
+
+    private fun buildSlotPills() {
+        val row1 = findViewById<LinearLayout>(R.id.slotRow1)
+        val row2 = findViewById<LinearLayout>(R.id.slotRow2)
+        row1.removeAllViews()
+        row2.removeAllViews()
+        slotButtons.clear()
+
+        for (slot in 1..8) {
+            val btn = TextView(this).apply {
+                text = "0$slot"
+                gravity = Gravity.CENTER
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    marginEnd = if (slot % 4 != 0) dp(8) else 0
+                }
+                setOnClickListener {
+                    selectedSlot = slot
+                    savePrefs()
+                    refreshSlotPills()
+                }
+            }
+            slotButtons.add(btn)
+            if (slot <= 4) row1.addView(btn) else row2.addView(btn)
+        }
+        refreshSlotPills()
+    }
+
+    private fun refreshSlotPills() {
+        slotButtons.forEachIndexed { idx, btn ->
+            val active = (idx + 1) == selectedSlot
+            btn.setBackgroundResource(if (active) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary)
+            btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#C9D5E8"))
+        }
+    }
+
+    private fun buildBitratePills() {
+        val row = findViewById<LinearLayout>(R.id.bitrateRow)
+        row.removeAllViews()
+        bitrateButtons.clear()
+
+        val presets = listOf(15 to "15M\nWAN", 35 to "35M\nLAN", 50 to "50M\nUSB Pro")
+        presets.forEachIndexed { idx, (mbps, label) ->
+            val btn = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                    marginEnd = if (idx < presets.lastIndex) dp(8) else 0
+                }
+                setOnClickListener {
+                    selectedBitrateMbps = mbps
+                    savePrefs()
+                    refreshBitratePills()
+                }
+            }
+            bitrateButtons.add(mbps to btn)
+            row.addView(btn)
+        }
+        refreshBitratePills()
+    }
+
+    private fun refreshBitratePills() {
+        for ((mbps, btn) in bitrateButtons) {
+            val active = mbps == selectedBitrateMbps
+            btn.setBackgroundResource(if (active) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary)
+            btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#C9D5E8"))
+        }
+    }
+
+    private fun setLiveUi(live: Boolean) {
+        isLive = live
+        if (live) {
+            statusPill.text = "LIVE · SLOT 0$selectedSlot"
+            statusPill.setBackgroundResource(R.drawable.bg_pill_live)
+            statusPill.setTextColor(Color.parseColor("#6EE7B7"))
+            primaryActionBtn.text = "Stop Broadcast"
+            primaryActionBtn.setBackgroundResource(R.drawable.bg_btn_danger)
+            liveTelemetryCard.visibility = View.VISIBLE
+            uiHandler.removeCallbacks(telemetryTick)
+            uiHandler.post(telemetryTick)
+        } else {
+            statusPill.text = "READY"
+            statusPill.setBackgroundResource(R.drawable.bg_pill_idle)
+            statusPill.setTextColor(Color.parseColor("#C9D5E8"))
+            primaryActionBtn.text = "Start Single-App POV Capture"
+            primaryActionBtn.setBackgroundResource(R.drawable.bg_btn_primary)
+            liveTelemetryCard.visibility = View.GONE
+            uiHandler.removeCallbacks(telemetryTick)
+        }
     }
 
     private fun applyDeepLink(uri: Uri?) {
         if (uri == null || uri.scheme != "igloohub") return
-        uri.getQueryParameter("slot")?.let { slotInput.setText(it) }
-        uri.getQueryParameter("signal")?.let { signalInput.setText(it) }
-        statusText.text = "Paired with Slot ${slotInput.text}. Tap Start to select your game window."
+        uri.getQueryParameter("slot")?.toIntOrNull()?.coerceIn(1, 8)?.let {
+            selectedSlot = it
+            refreshSlotPills()
+        }
+        uri.getQueryParameter("signal")?.let {
+            signalInput.setText(it)
+        }
+        savePrefs()
+    }
+
+    private fun refreshPairStatus() {
+        val url = signalInput.text.toString().trim()
+        if (url.startsWith("ws://") || url.startsWith("wss://")) {
+            val host = Uri.parse(url).host ?: "IglooHub Cloud"
+            pairStatusText.text = "Paired with $host (Slot 0$selectedSlot)"
+            pairStatusText.setTextColor(Color.parseColor("#6EE7B7"))
+        } else {
+            pairStatusText.text = "Not paired yet — tap Settings or Pair in IglooHub"
+            pairStatusText.setTextColor(Color.parseColor("#8495AD"))
+        }
+    }
+
+    private fun loadPrefs() {
+        val prefs = getSharedPreferences("igloohub_pov", MODE_PRIVATE)
+        selectedSlot = prefs.getInt("slot", 1).coerceIn(1, 8)
+        selectedBitrateMbps = prefs.getInt("bitrate", 35)
+        signalInput.setText(prefs.getString("signal", ""))
+        lanInput.setText(prefs.getString("lan", ""))
+    }
+
+    private fun savePrefs() {
+        getSharedPreferences("igloohub_pov", MODE_PRIVATE).edit()
+            .putInt("slot", selectedSlot)
+            .putInt("bitrate", selectedBitrateMbps)
+            .putString("signal", signalInput.text.toString().trim())
+            .putString("lan", lanInput.text.toString().trim())
+            .apply()
+        refreshPairStatus()
     }
 
     private fun launchSingleAppCapture() {
         val mpm = getSystemService(MediaProjectionManager::class.java)
         val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            // Android 14+ single-app privacy: player selects only the game window
             mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForUserChoice())
         } else {
             mpm.createScreenCaptureIntent()
         }
         captureLauncher.launch(captureIntent)
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.IglooHubSender" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/ig_bg</item>
+        <item name="android:statusBarColor">@color/ig_bg</item>
+        <item name="android:navigationBarColor">@color/ig_bg</item>
+        <item name="colorPrimary">@color/ig_accent</item>
+        <item name="colorAccent">@color/ig_accent</item>
+        <item name="android:textColorPrimary">@color/ig_text</item>
+        <item name="android:textColorSecondary">@color/ig_muted</item>
+    </style>
+</resources>

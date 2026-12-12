@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ig_bg">#080C12</color>
+    <color name="ig_surface">#0D131D</color>
+    <color name="ig_panel">#121A27</color>
+    <color name="ig_input">#0B1018</color>
+    <color name="ig_border">#243247</color>
+    <color name="ig_text">#F3F6FC</color>
+    <color name="ig_text_soft">#C9D5E8</color>
+    <color name="ig_muted">#8495AD</color>
+    <color name="ig_accent">#FF4655</color>
+    <color name="ig_ok">#2DD496</color>
+    <color name="ig_cyan">#38BDF8</color>
+</resources>
