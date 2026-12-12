@@ -58,7 +58,8 @@ class BroadcastForegroundService : Service() {
         val slot = intent?.getIntExtra(EXTRA_SLOT, 1)?.coerceIn(1, 8) ?: 1
         val signalUrl = intent?.getStringExtra(EXTRA_SIGNAL_URL).orEmpty()
         val lanHost = intent?.getStringExtra(EXTRA_LAN_HOST).orEmpty()
-        val bitrateMbps = intent?.getIntExtra(EXTRA_BITRATE_MBPS, 35) ?: 35
+        val bitrateMbps = intent?.getIntExtra(EXTRA_BITRATE_MBPS, 40) ?: 40
+        val useHevc = intent?.getBooleanExtra(EXTRA_USE_HEVC, false) ?: false
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -89,7 +90,10 @@ class BroadcastForegroundService : Service() {
             }, mainHandler)
 
             val dm = resources.displayMetrics
-            videoPipeline = VideoEncoderPipeline(bitrateBps = bitrateMbps * 1_000_000).apply {
+            videoPipeline = VideoEncoderPipeline(
+                bitrateBps = bitrateMbps * 1_000_000,
+                preferHevc = useHevc
+            ).apply {
                 start(proj, dm.widthPixels, dm.heightPixels, dm.densityDpi)
             }
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -102,7 +106,7 @@ class BroadcastForegroundService : Service() {
         }
 
         if (signalUrl.isNotBlank()) {
-            connectSignaling(signalUrl, slot, bitrateMbps)
+            connectSignaling(signalUrl, slot, bitrateMbps, useHevc)
         }
 
         return START_NOT_STICKY
@@ -132,7 +136,7 @@ class BroadcastForegroundService : Service() {
         }
     }
 
-    private fun connectSignaling(url: String, slot: Int, bitrateMbps: Int) {
+    private fun connectSignaling(url: String, slot: Int, bitrateMbps: Int, useHevc: Boolean) {
         val req = Request.Builder().url(url).build()
         signalWs = http.newWebSocket(req, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -161,7 +165,7 @@ class BroadcastForegroundService : Service() {
                 .put("type", "telemetry")
                 .put("slot", slot)
                 .put("transport", transport)
-                .put("codec", "h265")
+                .put("codec", if (useHevc) "h265" else "h264")
                 .put("bitrateKbps", bitrateMbps * 1000)
                 .put("fps", 60)
                 .put("deviceName", Build.MODEL)
@@ -187,6 +191,7 @@ class BroadcastForegroundService : Service() {
         const val EXTRA_SIGNAL_URL = "signal_url"
         const val EXTRA_LAN_HOST = "lan_host"
         const val EXTRA_BITRATE_MBPS = "bitrate_mbps"
+        const val EXTRA_USE_HEVC = "use_hevc"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
     }

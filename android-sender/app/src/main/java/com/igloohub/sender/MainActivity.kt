@@ -37,11 +37,13 @@ class MainActivity : AppCompatActivity() {
 
     private val slotButtons = mutableListOf<TextView>()
     private val bitrateButtons = mutableListOf<Pair<Int, TextView>>()
+    private val codecButtons = mutableListOf<Pair<Boolean, TextView>>()
     private val modeButtons = mutableListOf<Pair<Boolean, TextView>>()
 
     private var selectedSlot = 1
-    private var selectedBitrateMbps = 35
-    private var fullScreenMirror = true // true = DouWan/ApowerMirror full-screen + auto-rotate, false = single-app privacy
+    private var selectedBitrateMbps = 40
+    private var useHevc = false // Default H.264 High Profile (ultra crisp); user can toggle H.265 anytime
+    private var fullScreenMirror = true
     private var isLive = false
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -57,7 +59,7 @@ class MainActivity : AppCompatActivity() {
             val bm = getSystemService(BatteryManager::class.java)
             val pct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
             teleTransport.text = transport
-            teleCodec.text = "H.265 · ${selectedBitrateMbps}M"
+            teleCodec.text = "${if (useHevc) "H.265" else "H.264"} · ${selectedBitrateMbps}M"
             teleBattery.text = if (pct in 0..100) "$pct%" else "--%"
             uiHandler.postDelayed(this, 2000)
         }
@@ -77,6 +79,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra(BroadcastForegroundService.EXTRA_SIGNAL_URL, signalInput.text.toString().trim())
                 putExtra(BroadcastForegroundService.EXTRA_LAN_HOST, lanInput.text.toString().trim())
                 putExtra(BroadcastForegroundService.EXTRA_BITRATE_MBPS, selectedBitrateMbps)
+                putExtra(BroadcastForegroundService.EXTRA_USE_HEVC, useHevc)
                 putExtra(BroadcastForegroundService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(BroadcastForegroundService.EXTRA_RESULT_DATA, result.data)
             }
@@ -106,6 +109,7 @@ class MainActivity : AppCompatActivity() {
         loadPrefs()
         buildModePills()
         buildSlotPills()
+        buildCodecPills()
         buildBitratePills()
 
         toggleAdvancedBtn.setOnClickListener {
@@ -214,12 +218,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildCodecPills() {
+        val row = findViewById<LinearLayout>(R.id.codecRow)
+        row.removeAllViews()
+        codecButtons.clear()
+
+        val codecs = listOf(false to "H.264 (AVC High)", true to "H.265 (HEVC Main)")
+        codecs.forEachIndexed { idx, (hevc, label) ->
+            val btn = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    marginEnd = if (idx == 0) dp(8) else 0
+                }
+                setOnClickListener {
+                    useHevc = hevc
+                    savePrefs()
+                    refreshCodecPills()
+                }
+            }
+            codecButtons.add(hevc to btn)
+            row.addView(btn)
+        }
+        refreshCodecPills()
+    }
+
+    private fun refreshCodecPills() {
+        for ((hevc, btn) in codecButtons) {
+            val active = hevc == useHevc
+            btn.setBackgroundResource(if (active) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary)
+            btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#C9D5E8"))
+        }
+    }
+
     private fun buildBitratePills() {
         val row = findViewById<LinearLayout>(R.id.bitrateRow)
         row.removeAllViews()
         bitrateButtons.clear()
 
-        val presets = listOf(15 to "15M\nWAN", 35 to "35M\nLAN", 50 to "50M\nUSB Pro")
+        val presets = listOf(20 to "20M\nWAN", 40 to "40M\nLAN", 60 to "60M\nUSB Pro")
         presets.forEachIndexed { idx, (mbps, label) ->
             val btn = TextView(this).apply {
                 text = label
@@ -298,7 +337,8 @@ class MainActivity : AppCompatActivity() {
     private fun loadPrefs() {
         val prefs = getSharedPreferences("igloohub_pov", MODE_PRIVATE)
         selectedSlot = prefs.getInt("slot", 1).coerceIn(1, 8)
-        selectedBitrateMbps = prefs.getInt("bitrate", 35)
+        selectedBitrateMbps = prefs.getInt("bitrate", 40)
+        useHevc = prefs.getBoolean("use_hevc", false)
         fullScreenMirror = prefs.getBoolean("full_screen_mirror", true)
         signalInput.setText(prefs.getString("signal", ""))
         lanInput.setText(prefs.getString("lan", ""))
@@ -308,6 +348,7 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences("igloohub_pov", MODE_PRIVATE).edit()
             .putInt("slot", selectedSlot)
             .putInt("bitrate", selectedBitrateMbps)
+            .putBoolean("use_hevc", useHevc)
             .putBoolean("full_screen_mirror", fullScreenMirror)
             .putString("signal", signalInput.text.toString().trim())
             .putString("lan", lanInput.text.toString().trim())
