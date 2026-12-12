@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "com.igloohub.sender"
     compileSdk = 35
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.igloohub.sender"
@@ -20,6 +21,7 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++20", "-O3", "-fvisibility=hidden")
+                arguments += listOf("-DANDROID_STL=c++_shared")
             }
         }
     }
