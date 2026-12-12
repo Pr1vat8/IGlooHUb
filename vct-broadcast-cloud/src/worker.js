@@ -1,4 +1,5 @@
 import { createTenantEngine } from './tenant-engine.js';
+import { createMobileHub } from './mobile-hub.js';
 import {
   createAccountManager,
   createLoginLimiter,
@@ -121,6 +122,11 @@ export class BroadcastHubDO {
       }
     });
 
+    this.mobile = createMobileHub({
+      loadState: async () => (await this.state.storage.get('mobileState')) || null,
+      saveState: async (snap) => { await this.state.storage.put('mobileState', snap); }
+    });
+
     this.engine.subscribe(({ gameId, changedKeys, state: decorated, switchedGlobal }) => {
       for (const [ws, meta] of this.sockets.entries()) {
         const targetGame = meta.pinnedGameId || this.engine.getActiveGameId();
@@ -166,7 +172,8 @@ export class BroadcastHubDO {
 
   async ensureEngineReady() {
     if (!this.engineReadyPromise) {
-      this.engineReadyPromise = this.engine.init().catch((err) => { this.engineReadyPromise = null; throw err; });
+      this.engineReadyPromise = Promise.all([this.engine.init(), this.mobile.init()])
+        .catch((err) => { this.engineReadyPromise = null; throw err; });
     }
     return this.engineReadyPromise;
   }
@@ -244,7 +251,7 @@ export class BroadcastHubDO {
       if (!user || user.viaKey) return jsonResponse({ error: 'Authentication required.' }, 401);
       try {
         const body = await request.json().catch(() => ({}));
-        const which = ['overlay', 'dock', 'both'].includes(body?.which) ? body.which : 'both';
+        const which = ['overlay', 'dock', 'mobile', 'both', 'all'].includes(body?.which) ? body.which : 'both';
         const updated = await this.auth.regenerateKeys(user, which);
         return jsonResponse({ ok: true, user: updated });
       } catch (err) {
@@ -278,6 +285,36 @@ export class BroadcastHubDO {
           return jsonResponse({ error: err.message }, 400);
         }
       }
+    }
+
+    // Mobile POV WebRTC Signaling & OBS Bridge WebSocket
+    if (pathname === '/api/mobile/signal' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+      const role = url.searchParams.get('role') || 'dashboard';
+      const slot = Number(url.searchParams.get('slot') || 0);
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+      const peerId = crypto.randomUUID();
+      try {
+        this.mobile.registerPeer(peerId, { role, slot, send: (msg) => server.send(msg) });
+      } catch (err) {
+        server.send(JSON.stringify({ type: 'error', error: err.message }));
+        server.close(1008, err.message);
+        return new Response(null, { status: 101, webSocket: client });
+      }
+      server.addEventListener('message', (event) => {
+        if (typeof event.data === 'string' && event.data.length <= 65536) {
+          this.mobile.handleMessage(peerId, event.data).catch(() => {});
+        }
+      });
+      const cleanup = () => this.mobile.unregisterPeer(peerId);
+      server.addEventListener('close', cleanup);
+      server.addEventListener('error', cleanup);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    if (pathname === '/api/mobile/state' && request.method === 'GET') {
+      return jsonResponse({ ok: true, state: await this.mobile.getState() });
     }
 
     // Tenant Workspace WebSocket
@@ -351,6 +388,10 @@ export class BroadcastHubDO {
     if (pathname === '/api/rpc' && request.method === 'POST') {
       const body = await request.json().catch(() => ({}));
       try {
+        if (typeof body.name === 'string' && body.name.startsWith('mobile')) {
+          const mobileRes = await this.mobile.rpc(body.name, body.payload || {});
+          if (mobileRes !== null) return jsonResponse({ ok: true, result: mobileRes });
+        }
         const result = await this.engine.rpc(body.name, body.payload || {}, pinnedGameId || body.gameId || '');
         return jsonResponse({ ok: true, result });
       } catch (err) {
@@ -436,7 +477,11 @@ export default {
       const workspaceId = authUser.workspaceId || authUser.username;
       const tenantStub = getTenantStub(env, workspaceId);
 
-      if (pathname === '/api/rpc' && request.method === 'POST') {
+      if (pathname.startsWith('/api/mobile/')) {
+        if (!['admin', 'manager', 'controller', 'mobile'].includes(authUser.role)) {
+          return jsonResponse({ ok: false, error: 'Mobile POV access requires controller, owner, or mobile key.' }, 403);
+        }
+      } else if (pathname === '/api/rpc' && request.method === 'POST') {
         const cloneReq = request.clone();
         const body = await cloneReq.json().catch(() => ({}));
         if (!canRoleRunRpc(authUser.role, body.name)) {

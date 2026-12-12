@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Mobile POV Switcher — IglooHub</title>
+  <link rel="stylesheet" href="/css/igloo.css?v=6">
+  <link rel="stylesheet" href="shared.css?v=6">
+  <link rel="stylesheet" href="mobile-pov.css?v=6">
+</head>
+<body>
+  <div class="app">
+    <div class="topline">
+      <div>
+        <div class="eyebrow">P1 MOBILE BROADCAST · 8 SLOTS</div>
+        <h1>Mobile POV Switcher</h1>
+        <p>Monitor up to 8 Android feeds (USB / 5GHz LAN / WAN P2P), mix separate Game &amp; Mic Opus tracks, and cut live POVs in 0 ms.</p>
+      </div>
+      <div class="status-indicator" id="signalStatus"><i></i>CONNECTING...</div>
+    </div>
+
+    <section class="pov-summary" id="programBar">
+      <div class="pov-program">
+        <span class="onair" id="programBadge">OFF AIR</span>
+        <span class="pov-program-label" id="programLabel">No active POV selected</span>
+      </div>
+      <div class="pov-metrics">
+        <span class="ig-badge" id="phonesBadge">0 / 8 Phones</span>
+        <span class="ig-badge" id="obsBadge">OBS Plugin: Waiting</span>
+        <span class="hotkey-hint">Hotkeys: 1–8 Cut · 0 Clear</span>
+        <button type="button" class="danger" id="clearPovBtn">Cut Off Air</button>
+      </div>
+    </section>
+
+    <div class="pov-grid" id="povGrid"></div>
+  </div>
+
+  <!-- Pairing Modal -->
+  <div class="ig-modal-backdrop" id="pairModal" hidden>
+    <div class="ig-modal" role="dialog" aria-modal="true" aria-labelledby="pairModalTitle">
+      <h3 id="pairModalTitle">Pair Phone Slot</h3>
+      <p id="pairModalSub">Use these credentials in the Android Sender app and the native OBS Mobile POV plugin. Uses P1 16-byte framing (H.265 + Dual Opus).</p>
+
+      <div class="pair-field-head">
+        <span>Android Sender Pairing URI</span>
+        <button type="button" class="ig-btn ig-btn-sm" id="copyAndroidUri">Copy</button>
+      </div>
+      <div class="pair-box" id="androidUriBox"></div>
+
+      <div class="pair-field-head">
+        <span>OBS Plugin Signaling WebSocket</span>
+        <button type="button" class="ig-btn ig-btn-sm" id="copyObsWs">Copy</button>
+      </div>
+      <div class="pair-box" id="obsWsBox"></div>
+
+      <div class="ig-modal-actions">
+        <button type="button" class="ig-btn ig-btn-primary" id="closePairModal">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/igloo-ui.js?v=6"></script>
+  <script src="/js/broadcast-client.js?v=6"></script>
+  <script src="mobile-pov.js?v=6"></script>
+</body>
+</html>

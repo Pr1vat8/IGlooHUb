@@ -12,6 +12,9 @@ export const READ_ONLY_RPCS = new Set([
 
 const ROLE_ALLOWED_RPCS = {
   overlay: READ_ONLY_RPCS,
+  mobile: new Set([
+    'mobileGetState', 'mobileUpdateTelemetry', 'mobileSetActivePov', 'mobileRequestKeyframe'
+  ]),
   editor: new Set([
     'listCustomFonts', 'listGameProfiles', 'setActiveGame', 'saveGameProfile',
     'saveDraft', 'saveLayout', 'loadLayout', 'getLayout',
@@ -27,7 +30,8 @@ const ROLE_ALLOWED_RPCS = {
     'stagePreview', 'previewControl', 'takeLive', 'liveControl', 'triggerWinShowcase',
     'scoreboardSwapSides', 'scoreboardAdjustScore', 'scoreboardSaveDraft',
     'scoreboardStage', 'scoreboardPreviewAction', 'scoreboardTakeLive', 'scoreboardUpdateLive', 'scoreboardHideLive',
-    'scoreboardLoadLayout', 'scoreboardGetLayout', 'scoreboardGetTemplate'
+    'scoreboardLoadLayout', 'scoreboardGetLayout', 'scoreboardGetTemplate',
+    'mobileGetState', 'mobileUpdateSlot', 'mobileSetActivePov', 'mobileSetAudio', 'mobileRequestKeyframe', 'mobileClearSlot'
   ]),
   data_manager: new Set([
     'listCustomFonts', 'listGameProfiles', 'setActiveGame', 'saveGameProfile',
@@ -50,14 +54,14 @@ export function canRoleWriteReplicant(role) {
 }
 
 export function canRoleAccessPage(role, pathname) {
-  if (role === 'overlay') return false;
+  if (role === 'overlay' || role === 'mobile') return false;
   if (role === 'admin' || role === 'manager') return true;
   if (pathname === '/' || pathname === '/index.html' || pathname === '/login.html') return true;
   if (role === 'editor') {
     return ['/dashboard/editor.html', '/dashboard/victory-editor.html', '/dashboard/scoreboard-editor.html'].includes(pathname);
   }
   if (role === 'controller') {
-    return ['/dashboard/control.html', '/dashboard/scoreboard-control.html', '/dashboard/dock.html'].includes(pathname);
+    return ['/dashboard/control.html', '/dashboard/scoreboard-control.html', '/dashboard/dock.html', '/dashboard/mobile-pov.html'].includes(pathname);
   }
   if (role === 'data_manager') {
     return ['/dashboard/library.html'].includes(pathname);
@@ -114,6 +118,10 @@ export function generateOverlayKey() {
 
 export function generateDockKey() {
   return 'igd_' + randomHex(16);
+}
+
+export function generateMobileKey() {
+  return 'igm_' + randomHex(16);
 }
 
 export function generateSecret() {
@@ -270,7 +278,9 @@ export function createAccountManager({ defaultUser = 'admin', adminPassword = ''
       // Read-only overlay key: safe for every workspace member (OBS / vMix graphics).
       overlayKey: owner.overlayKey || '',
       // Dock key grants live-control permissions; only owners and controllers see it.
-      dockKey: (['admin', 'manager', 'controller'].includes(seeRole) && (isOwnerRole || role === 'controller' || viewerRole)) ? (owner.dockKey || '') : ''
+      dockKey: (['admin', 'manager', 'controller'].includes(seeRole) && (isOwnerRole || role === 'controller' || viewerRole)) ? (owner.dockKey || '') : '',
+      // Mobile key authenticates Android POV senders and the native libobs Mobile POV plugin.
+      mobileKey: (['admin', 'manager', 'controller'].includes(seeRole) && (isOwnerRole || role === 'controller' || viewerRole)) ? (owner.mobileKey || '') : ''
     };
   }
 
@@ -286,6 +296,7 @@ export function createAccountManager({ defaultUser = 'admin', adminPassword = ''
       displayName: String(acc.displayName || acc.username).slice(0, 48),
       overlayKey: isOwner ? (typeof acc.overlayKey === 'string' && acc.overlayKey.length >= 8 ? acc.overlayKey : generateOverlayKey()) : '',
       dockKey: isOwner ? (typeof acc.dockKey === 'string' && acc.dockKey.length >= 8 ? acc.dockKey : generateDockKey()) : '',
+      mobileKey: isOwner ? (typeof acc.mobileKey === 'string' && acc.mobileKey.length >= 8 ? acc.mobileKey : generateMobileKey()) : '',
       sessionVersion: Number(acc.sessionVersion) || 0,
       passwordHash: acc.passwordHash
     };
@@ -303,7 +314,7 @@ export function createAccountManager({ defaultUser = 'admin', adminPassword = ''
               if (acc && acc.username && acc.passwordHash) {
                 const normalized = normalizeStored(acc);
                 const isOwner = normalized.role === 'admin' || normalized.role === 'manager';
-                if (acc.role === 'operator' || !acc.workspaceId || (isOwner && (!acc.overlayKey || !acc.dockKey))) dirty = true;
+                if (acc.role === 'operator' || !acc.workspaceId || (isOwner && (!acc.overlayKey || !acc.dockKey || !acc.mobileKey))) dirty = true;
                 accounts.set(normalized.username.toLowerCase(), normalized);
               }
             }
@@ -323,6 +334,7 @@ export function createAccountManager({ defaultUser = 'admin', adminPassword = ''
             displayName: 'IglooHub Admin',
             overlayKey: generateOverlayKey(),
             dockKey: generateDockKey(),
+            mobileKey: generateMobileKey(),
             sessionVersion: 0,
             passwordHash: await hashPassword(pass)
           });
@@ -357,7 +369,10 @@ export function createAccountManager({ defaultUser = 'admin', adminPassword = ''
         return { username: `overlay@${ws}`, role: 'overlay', workspaceId: ws, displayName: 'OBS / vMix Overlay', viaKey: 'overlay', overlayKey: acc.overlayKey, dockKey: '' };
       }
       if (acc.dockKey && timingSafeEqual(acc.dockKey, clean)) {
-        return { username: `dock@${ws}`, role: 'controller', workspaceId: ws, displayName: 'OBS Dock', viaKey: 'dock', overlayKey: acc.overlayKey, dockKey: acc.dockKey };
+        return { username: `dock@${ws}`, role: 'controller', workspaceId: ws, displayName: 'OBS Dock', viaKey: 'dock', overlayKey: acc.overlayKey, dockKey: acc.dockKey, mobileKey: acc.mobileKey || '' };
+      }
+      if (acc.mobileKey && timingSafeEqual(acc.mobileKey, clean)) {
+        return { username: `mobile@${ws}`, role: 'mobile', workspaceId: ws, displayName: 'Mobile POV Client', viaKey: 'mobile', overlayKey: '', dockKey: '', mobileKey: acc.mobileKey };
       }
     }
     return null;
@@ -471,6 +486,7 @@ export function createAccountManager({ defaultUser = 'admin', adminPassword = ''
       displayName: String(displayName || existing?.displayName || cleanUser).trim().slice(0, 48) || cleanUser,
       overlayKey: isOwner ? (existing?.overlayKey || generateOverlayKey()) : '',
       dockKey: isOwner ? (existing?.dockKey || generateDockKey()) : '',
+      mobileKey: isOwner ? (existing?.mobileKey || generateMobileKey()) : '',
       sessionVersion: (existing?.sessionVersion || 0) + (existing && (cleanPass || existing.role !== targetRole) ? 1 : 0),
       passwordHash: cleanPass ? await hashPassword(cleanPass) : existing.passwordHash
     };
@@ -518,8 +534,9 @@ export function createAccountManager({ defaultUser = 'admin', adminPassword = ''
     }
     const acc = accounts.get(String(requester.workspaceId || requester.username).trim().toLowerCase());
     if (!acc) throw new Error('Workspace owner account not found.');
-    if (which === 'overlay' || which === 'both') acc.overlayKey = generateOverlayKey();
-    if (which === 'dock' || which === 'both') acc.dockKey = generateDockKey();
+    if (which === 'overlay' || which === 'both' || which === 'all') acc.overlayKey = generateOverlayKey();
+    if (which === 'dock' || which === 'both' || which === 'all') acc.dockKey = generateDockKey();
+    if (which === 'mobile' || which === 'all') acc.mobileKey = generateMobileKey();
     await persistAccounts();
     return toPublicAccount(acc);
   }

@@ -57,6 +57,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
             <span>OBS Dock</span>
           </button>
+          <button type="button" class="tab-btn" data-route="live/mobile" data-roles="admin,manager,controller" data-src="/dashboard/mobile-pov.html" title="Mobile POV Switcher" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 18h.01"/></svg>
+            <span>Mobile POV</span>
+          </button>
         </div>
 
         <div class="nav-group" data-group-roles="admin,manager,editor" hidden>
@@ -238,11 +242,24 @@
                   <button type="button" class="ig-btn ig-btn-sm ig-btn-gold" data-copy="dockUrl">Copy</button>
                 </div>
               </div>
+
+              <div class="url-card" id="mobileSignalCard">
+                <div class="url-card-top">
+                  <h3>Mobile POV Signaling (OBS Plugin)</h3>
+                  <span class="ig-badge ig-badge-accent">Mobile key</span>
+                </div>
+                <p class="url-card-desc">Connect the native OBS Mobile POV plugin and Android P1 senders for 8-slot P2P WebRTC signaling.</p>
+                <div class="url-box">
+                  <span id="mobileSignalUrl"></span>
+                  <button type="button" class="ig-btn ig-btn-sm" data-copy="mobileSignalUrl">Copy</button>
+                </div>
+              </div>
             </div>
 
             <div class="btn-row mt-md" id="keyRotationRow" hidden>
               <button id="regenOverlayKeyBtn" type="button" class="ig-btn ig-btn-danger">Rotate Read-Only Overlay Key</button>
               <button id="regenDockKeyBtn" type="button" class="ig-btn ig-btn-danger">Rotate Controller Dock Key</button>
+              <button id="regenMobileKeyBtn" type="button" class="ig-btn ig-btn-danger">Rotate Mobile POV Key</button>
             </div>
             <div id="keyStatus" class="status-msg" role="status"></div>
           </div>
@@ -351,7 +368,7 @@
     </main>
   </div>
 
-  <script src="/js/igloo-ui.js?v=6"></script>
-  <script src="/js/hub.js?v=6"></script>
+  <script src="/js/igloo-ui.js?v=7"></script>
+  <script src="/js/hub.js?v=7"></script>
 </body>
 </html>

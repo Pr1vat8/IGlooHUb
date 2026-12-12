@@ -88,6 +88,18 @@
       dockCard.hidden = true;
     }
 
+    const mobileCard = document.getElementById('mobileSignalCard');
+    if (mobileCard) {
+      if (currentUser?.mobileKey) {
+        mobileCard.hidden = false;
+        const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        document.getElementById('mobileSignalUrl').textContent =
+          `${wsProto}//${location.host}/api/mobile/signal?role=obs&key=${encodeURIComponent(currentUser.mobileKey)}`;
+      } else {
+        mobileCard.hidden = true;
+      }
+    }
+
     const activeProf = gameProfiles.find(g => g.id === activeGameId);
     const nameEl = document.getElementById('linksActiveGameName');
     if (nameEl) nameEl.textContent = activeProf?.name || activeGameId;
@@ -480,6 +492,8 @@
 
   document.getElementById('regenOverlayKeyBtn').addEventListener('click', () => rotateKey('overlay', 'Overlay Key'));
   document.getElementById('regenDockKeyBtn').addEventListener('click', () => rotateKey('dock', 'Dock Key'));
+  const regenMobileBtn = document.getElementById('regenMobileKeyBtn');
+  if (regenMobileBtn) regenMobileBtn.addEventListener('click', () => rotateKey('mobile', 'Mobile POV Key'));
 
   document.getElementById('logoutBtn').addEventListener('click', async () => {
     await fetch('/api/auth/logout', { method: 'POST' });

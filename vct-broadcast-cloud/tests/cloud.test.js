@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createIglooServer } from '../src/local-server.js';
 import { safeNextPath } from '../src/auth.js';
+import { P1_MAGIC, P1_HEADER_SIZE, P1_STREAM, P1_FLAG, encodeP1Packet, decodeP1Header } from '../src/p1-protocol.js';
 
 // 1x1 transparent PNG data URL for asset upload / backup tests
 const TINY_PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -273,7 +274,63 @@ async function runTests() {
     });
     assert.equal(throttled.status, 429, 'Login limiter must return 429 after 5 failed attempts');
 
-    console.log('PASS: Security baseline, RBAC, tenant isolation, and workspace backup/export/import all verified.');
+    // 12. P1 16-byte wire protocol codec round-trip
+    const p1Pkt = encodeP1Packet({
+      streamType: P1_STREAM.VIDEO,
+      flags: P1_FLAG.KEYFRAME | P1_FLAG.H265,
+      ptsUs: 1234567890123n,
+      payload: new Uint8Array([0x00, 0x00, 0x00, 0x01, 0x40])
+    });
+    assert.equal(p1Pkt.byteLength, P1_HEADER_SIZE + 5);
+    const decoded = decodeP1Header(p1Pkt);
+    assert.equal(decoded.magic, P1_MAGIC);
+    assert.equal(decoded.streamType, P1_STREAM.VIDEO);
+    assert.equal(decoded.flags, P1_FLAG.KEYFRAME | P1_FLAG.H265);
+    assert.equal(decoded.ptsUs, 1234567890123n);
+    assert.equal(decoded.payloadLen, 5);
+
+    // 13. Mobile POV 8-slot hub, dual audio mix, and scoped mobileKey security
+    const mobileKey = mgr.user.mobileKey;
+    assert.ok(mobileKey && mobileKey.startsWith('igm_'), 'Owner must have a scoped mobileKey');
+    assert.equal((await fetch(`${baseUrl}/api/mobile/state?key=${overlayKey}`)).status, 403, 'Overlay key must be blocked from mobile POV');
+    assert.equal((await fetch(`${baseUrl}/api/mobile/state?key=${mobileKey}`)).status, 200, 'Mobile key must read mobile POV state');
+    assert.equal((await fetch(`${baseUrl}/api/auth/accounts`, { headers: { 'x-igloo-key': mobileKey } })).status, 403, 'Mobile key must be blocked from accounts');
+    assert.equal((await fetch(`${baseUrl}/api/rpc?key=${mobileKey}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'saveTeam', payload: { id: 'x', name: 'X' } })
+    })).status, 403, 'Mobile key must be blocked from saveTeam');
+
+    // Push telemetry using mobileKey, cut POV & update dual audio using manager session
+    assert.equal((await fetch(`${baseUrl}/api/rpc?key=${mobileKey}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'mobileUpdateTelemetry', payload: { slot: 3, transport: 'usb', codec: 'h265', bitrateKbps: 38000, fps: 60, rttMs: 4, batteryPct: 88, tempC: 36.5 } })
+    })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'mobileSetActivePov', payload: { slot: 3 } })
+    })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'mobileSetAudio', payload: { slot: 3, gameAudioGain: 120, micAudioMuted: true } })
+    })).status, 200);
+
+    const mobileState = (await (await fetch(`${baseUrl}/api/mobile/state`, { headers: { cookie: mgr.cookie } })).json()).state;
+    assert.equal(mobileState.slotCount, 8);
+    assert.equal(mobileState.activeSlot, 3);
+    assert.equal(mobileState.slots[2].transport, 'usb');
+    assert.equal(mobileState.slots[2].bitrateKbps, 38000);
+    assert.equal(mobileState.slots[2].gameAudioGain, 120);
+    assert.equal(mobileState.slots[2].micAudioMuted, true);
+
+    // Editor cannot open mobile-pov.html; Manager can
+    assert.equal((await fetch(`${baseUrl}/dashboard/mobile-pov.html`, { headers: { cookie: sbEditor.cookie } })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/dashboard/mobile-pov.html`, { headers: { cookie: mgr.cookie } })).status, 200);
+
+    console.log('PASS: Security baseline, RBAC, tenant isolation, backup/export/import, P1 protocol & Mobile POV all verified.');
   } finally {
     server.close();
     fs.rmSync(testDataDir, { recursive: true, force: true });

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeTeam, idOk } from './engine.js';
 import { createTenantEngine } from './tenant-engine.js';
+import { createMobileHub } from './mobile-hub.js';
 import {
   createAccountManager,
   createLoginLimiter,
@@ -262,6 +263,12 @@ export async function createIglooServer(options = {}) {
     });
 
     await engine.init();
+    const mobileFile = path.join(tenantDir, 'mobile-state.json');
+    const mobile = createMobileHub({
+      loadState: async () => readJsonSafe(mobileFile, null),
+      saveState: async (snap) => atomicWriteJson(mobileFile, snap)
+    });
+    await mobile.init();
     engine.subscribe(({ gameId, changedKeys, state: decorated, switchedGlobal }) => {
       for (const [sock, meta] of sockets.entries()) {
         const targetGame = meta.pinnedGameId || engine.getActiveGameId();
@@ -284,7 +291,7 @@ export async function createIglooServer(options = {}) {
       }
     });
 
-    const entry = { engine, sockets, dir: tenantDir };
+    const entry = { engine, mobile, sockets, dir: tenantDir };
     tenantEngines.set(key, entry);
     return entry;
   }
@@ -395,7 +402,7 @@ export async function createIglooServer(options = {}) {
         if (!user || user.viaKey) return sendJson(res, 401, { error: 'Authentication required.' });
         try {
           const body = await readBody(req, 16 * 1024);
-          const which = ['overlay', 'dock', 'both'].includes(body?.which) ? body.which : 'both';
+          const which = ['overlay', 'dock', 'mobile', 'both', 'all'].includes(body?.which) ? body.which : 'both';
           const updated = await auth.regenerateKeys(user, which);
           return sendJson(res, 200, { ok: true, user: updated });
         } catch (err) {
@@ -443,6 +450,13 @@ export async function createIglooServer(options = {}) {
         }
         const tenant = await getTenant(authUser.workspaceId || authUser.username);
 
+        if (pathname === '/api/mobile/state' && req.method === 'GET') {
+          if (!['admin', 'manager', 'controller', 'mobile'].includes(authUser.role)) {
+            return sendJson(res, 403, { ok: false, error: 'Mobile POV access requires controller, owner, or mobile key.' });
+          }
+          return sendJson(res, 200, { ok: true, state: await tenant.mobile.getState() });
+        }
+
         if (pathname === '/api/state' && req.method === 'GET') {
           const st = await tenant.engine.getState(pinnedGameId);
           return sendJson(res, 200, { ok: true, state: st });
@@ -484,6 +498,10 @@ export async function createIglooServer(options = {}) {
             return sendJson(res, 403, { ok: false, error: 'Overlay keys are read-only.' });
           }
           try {
+            if (typeof body.name === 'string' && body.name.startsWith('mobile')) {
+              const mobileRes = await tenant.mobile.rpc(body.name, body.payload || {});
+              if (mobileRes !== null) return sendJson(res, 200, { ok: true, result: mobileRes });
+            }
             const result = await tenant.engine.rpc(body.name, body.payload || {}, pinnedGameId || body.gameId || '');
             return sendJson(res, 200, { ok: true, result });
           } catch (err) {
@@ -581,7 +599,7 @@ export async function createIglooServer(options = {}) {
       const url = new URL(req.url || '/', `http://${host}`);
       const pathname = normalizePathname(url.pathname);
       const key = req.headers['sec-websocket-key'];
-      if (pathname !== '/api/ws' || !key) {
+      if ((pathname !== '/api/ws' && pathname !== '/api/mobile/signal') || !key) {
         socket.destroy();
         return;
       }
@@ -594,6 +612,57 @@ export async function createIglooServer(options = {}) {
         return;
       }
       const tenant = await getTenant(authUser.workspaceId || authUser.username);
+
+      if (pathname === '/api/mobile/signal') {
+        if (!['admin', 'manager', 'controller', 'mobile'].includes(authUser.role)) {
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+        const accept = crypto
+          .createHash('sha1')
+          .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+          .digest('base64');
+        socket.write(
+          'HTTP/1.1 101 Switching Protocols\r\n' +
+          'Upgrade: websocket\r\n' +
+          'Connection: Upgrade\r\n' +
+          `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+        );
+        const peerId = crypto.randomUUID();
+        const role = url.searchParams.get('role') || 'dashboard';
+        const slot = Number(url.searchParams.get('slot') || 0);
+        try {
+          tenant.mobile.registerPeer(peerId, {
+            role,
+            slot,
+            send: (msg) => socket.write(encodeWsFrame(msg))
+          });
+        } catch (err) {
+          socket.write(encodeWsFrame(JSON.stringify({ type: 'error', error: err.message })));
+          socket.end();
+          return;
+        }
+        let mBuf = Buffer.alloc(0);
+        const MAX_WS_BUFFER = 64 * 1024;
+        socket.on('data', (chunk) => {
+          if (mBuf.length + chunk.length > MAX_WS_BUFFER) {
+            tenant.mobile.unregisterPeer(peerId);
+            socket.destroy();
+            return;
+          }
+          mBuf = Buffer.concat([mBuf, chunk]);
+          mBuf = decodeWsFrames(
+            mBuf,
+            (msgText) => { tenant.mobile.handleMessage(peerId, msgText).catch(() => {}); },
+            () => { tenant.mobile.unregisterPeer(peerId); socket.end(); }
+          );
+        });
+        const cleanup = () => tenant.mobile.unregisterPeer(peerId);
+        socket.on('close', cleanup);
+        socket.on('error', cleanup);
+        return;
+      }
 
       const accept = crypto
         .createHash('sha1')
