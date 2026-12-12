@@ -1,8 +1,8 @@
-#include "pov_hub.hpp"
-
 #ifdef _WIN32
 #include <winsock2.h>
 #endif
+
+#include "pov_hub.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE("igloohub-mobile-pov", "en-US")

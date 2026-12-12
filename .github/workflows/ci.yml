@@ -118,10 +118,17 @@ jobs:
         shell: pwsh
         run: |
           $root = (Get-Location).Path
+          $depsDir = "$root/obs-deps"
+          if (-not (Test-Path "$depsDir/include")) {
+            $sub = Get-ChildItem $depsDir -Directory | Select-Object -First 1
+            if ($sub) { $depsDir = $sub.FullName }
+          }
+          Write-Host "Using OBS_DEPS_DIR=$depsDir"
+          Get-ChildItem "$depsDir/lib" -ErrorAction SilentlyContinue | Select-Object -First 20 Name
           cmake -S obs-plugin -B build-obs -G "Visual Studio 17 2022" -A x64 `
             "-DOBS_INCLUDE_DIR=$root/obs-sdk/include" `
             "-DOBS_LIB=$root/obs-sdk/lib/obs.lib" `
-            "-DOBS_DEPS_DIR=$root/obs-deps"
+            "-DOBS_DEPS_DIR=$depsDir"
           cmake --build build-obs --config Release
           Get-Item build-obs/Release/igloohub-mobile-pov.dll
       - name: Upload Windows OBS Plugin artifact

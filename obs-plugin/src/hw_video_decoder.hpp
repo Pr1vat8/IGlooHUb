@@ -13,6 +13,7 @@ extern "C" {
 
 #ifdef IGLOOHUB_USE_D3D11VA
 #include <d3d11.h>
+#include <dxgi.h>
 #endif
 
 namespace igloohub {
