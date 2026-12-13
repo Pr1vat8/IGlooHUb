@@ -10,27 +10,28 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import java.nio.ByteBuffer
 
 /**
- * Zero-copy hardware H.265 (with H.264 fallback) video pipeline supporting
- * DouWan / ApowerMirror-style automatic Portrait <-> Landscape reconfiguration
- * without tearing down MediaProjection.
+ * Zero-copy hardware H.264/H.265 video pipeline supporting Android 14/15 compliant
+ * Portrait <-> Landscape rotation via VirtualDisplay.resize() + setSurface()
+ * (never calling MediaProjection.createVirtualDisplay() more than once).
  */
 class VideoEncoderPipeline(
     private val maxLongSide: Int = 1920,
     private val fps: Int = 60,
-    private val bitrateBps: Int = 35_000_000,
-    private val preferHevc: Boolean = true
+    private val bitrateBps: Int = 40_000_000,
+    private val preferHevc: Boolean = false
 ) {
     private var projection: MediaProjection? = null
-    private var codec: MediaCodec? = null
+    @Volatile private var codec: MediaCodec? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var handlerThread: HandlerThread? = null
     private var isHevc = preferHevc
     private var currentW = 0
     private var currentH = 0
     private var currentDpi = 320
-    private var cachedConfig: ByteArray? = null
+    @Volatile private var cachedConfig: ByteArray? = null
 
     private fun align16(v: Int): Int = maxOf(64, (v / 16) * 16)
 
@@ -45,24 +46,30 @@ class VideoEncoderPipeline(
         projection = proj
         currentDpi = densityDpi
         val (w, h) = computeSize(displayWidth, displayHeight)
-        startInternal(w, h)
+        startOrResize(w, h)
     }
 
-    /** Seamlessly reconfigures encoder + VirtualDisplay on Portrait <-> Landscape rotation. */
+    /**
+     * Seamlessly reconfigures encoder + resizes the EXISTING VirtualDisplay on Portrait <-> Landscape rotation.
+     * Complies with Android 14/15 single-createVirtualDisplay() restriction.
+     */
     @Synchronized
     fun onDisplaySizeChanged(displayWidth: Int, displayHeight: Int, densityDpi: Int) {
-        if (projection == null) return
+        if (projection == null || virtualDisplay == null) return
         currentDpi = densityDpi
         val (w, h) = computeSize(displayWidth, displayHeight)
         if (w == currentW && h == currentH) return
-        stopEncoderOnly()
-        startInternal(w, h)
+        startOrResize(w, h)
     }
 
-    private fun startInternal(width: Int, height: Int) {
+    private fun startOrResize(width: Int, height: Int) {
         val proj = projection ?: return
         currentW = width
         currentH = height
+
+        // Detach surface from existing VirtualDisplay before stopping old MediaCodec
+        try { virtualDisplay?.surface = null } catch (_: Exception) {}
+        stopCodecOnly()
 
         val mime = if (preferHevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
         val encoder = try {
@@ -85,7 +92,7 @@ class VideoEncoderPipeline(
             setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
-            setInteger(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000) // 100ms repeat on static screens
+            setInteger(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
             if (isHevc) {
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
             } else {
@@ -107,55 +114,59 @@ class VideoEncoderPipeline(
             override fun onInputBufferAvailable(mc: MediaCodec, index: Int) = Unit
 
             override fun onOutputBufferAvailable(mc: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
-                val outBuf = mc.getOutputBuffer(index)
-                if (outBuf != null && info.size > 0) {
-                    var flags = if (isHevc) NativeP1Bridge.FLAG_H265 else 0
-                    val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
-                    val isKey = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                if (mc !== codec) return
+                try {
+                    val outBuf = mc.getOutputBuffer(index)
+                    if (outBuf != null && info.size > 0) {
+                        var flags = if (isHevc) NativeP1Bridge.FLAG_H265 else 0
+                        val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                        val isKey = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
 
-                    if (isConfig) {
-                        val copy = ByteArray(info.size)
-                        outBuf.position(info.offset)
-                        outBuf.get(copy, 0, info.size)
-                        cachedConfig = copy
-                        flags = flags or NativeP1Bridge.FLAG_KEYFRAME
-                        NativeP1Bridge.nativePushDirectBuffer(
-                            NativeP1Bridge.STREAM_VIDEO,
-                            flags,
-                            info.presentationTimeUs,
-                            outBuf,
-                            info.offset,
-                            info.size
-                        )
-                    } else {
-                        if (isKey) {
+                        if (isConfig) {
+                            val copy = ByteArray(info.size)
+                            outBuf.position(info.offset)
+                            outBuf.get(copy, 0, info.size)
+                            cachedConfig = copy
                             flags = flags or NativeP1Bridge.FLAG_KEYFRAME
-                            // Always replay SPS/PPS/VPS before every IDR keyframe so late-joining OBS locks on in <1s
-                            cachedConfig?.let { cfg ->
-                                val cfgBuf = java.nio.ByteBuffer.allocateDirect(cfg.size)
-                                cfgBuf.put(cfg)
-                                cfgBuf.flip()
-                                NativeP1Bridge.nativePushDirectBuffer(
-                                    NativeP1Bridge.STREAM_VIDEO,
-                                    flags,
-                                    info.presentationTimeUs,
-                                    cfgBuf,
-                                    0,
-                                    cfg.size
-                                )
+                            NativeP1Bridge.nativePushDirectBuffer(
+                                NativeP1Bridge.STREAM_VIDEO,
+                                flags,
+                                info.presentationTimeUs,
+                                outBuf,
+                                info.offset,
+                                info.size
+                            )
+                        } else {
+                            if (isKey) {
+                                flags = flags or NativeP1Bridge.FLAG_KEYFRAME
+                                cachedConfig?.let { cfg ->
+                                    val cfgBuf = ByteBuffer.allocateDirect(cfg.size)
+                                    cfgBuf.put(cfg)
+                                    cfgBuf.flip()
+                                    NativeP1Bridge.nativePushDirectBuffer(
+                                        NativeP1Bridge.STREAM_VIDEO,
+                                        flags,
+                                        info.presentationTimeUs,
+                                        cfgBuf,
+                                        0,
+                                        cfg.size
+                                    )
+                                }
                             }
+                            NativeP1Bridge.nativePushDirectBuffer(
+                                NativeP1Bridge.STREAM_VIDEO,
+                                flags,
+                                info.presentationTimeUs,
+                                outBuf,
+                                info.offset,
+                                info.size
+                            )
                         }
-                        NativeP1Bridge.nativePushDirectBuffer(
-                            NativeP1Bridge.STREAM_VIDEO,
-                            flags,
-                            info.presentationTimeUs,
-                            outBuf,
-                            info.offset,
-                            info.size
-                        )
                     }
+                    mc.releaseOutputBuffer(index, false)
+                } catch (_: IllegalStateException) {
+                    // Codec was stopped/reconfigured concurrently during rotation; safely ignore
                 }
-                mc.releaseOutputBuffer(index, false)
             }
 
             override fun onError(mc: MediaCodec, e: MediaCodec.CodecException) = Unit
@@ -164,19 +175,25 @@ class VideoEncoderPipeline(
 
         encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         val inputSurface = encoder.createInputSurface()
+        codec = encoder
         encoder.start()
 
-        virtualDisplay = proj.createVirtualDisplay(
-            "IglooHubMirror",
-            width,
-            height,
-            currentDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            inputSurface,
-            null,
-            handler
-        )
-        codec = encoder
+        val existingVd = virtualDisplay
+        if (existingVd == null) {
+            virtualDisplay = proj.createVirtualDisplay(
+                "IglooHubMirror",
+                width,
+                height,
+                currentDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                inputSurface,
+                null,
+                handler
+            )
+        } else {
+            existingVd.resize(width, height, currentDpi)
+            existingVd.surface = inputSurface
+        }
     }
 
     fun requestSyncFrame() {
@@ -184,17 +201,20 @@ class VideoEncoderPipeline(
         try { codec?.setParameters(params) } catch (_: Exception) {}
     }
 
-    private fun stopEncoderOnly() {
-        try { virtualDisplay?.release() } catch (_: Exception) {}
-        try { codec?.stop(); codec?.release() } catch (_: Exception) {}
-        virtualDisplay = null
-        codec = null
+    private fun stopCodecOnly() {
+        val old = codec
+        codec = null // Immediately prevents stale callbacks from calling getOutputBuffer()
         cachedConfig = null
+        try { old?.stop() } catch (_: Exception) {}
+        try { old?.release() } catch (_: Exception) {}
     }
 
     @Synchronized
     fun stop() {
-        stopEncoderOnly()
+        try { virtualDisplay?.surface = null } catch (_: Exception) {}
+        stopCodecOnly()
+        try { virtualDisplay?.release() } catch (_: Exception) {}
+        virtualDisplay = null
         handlerThread?.quitSafely()
         handlerThread = null
         projection = null
