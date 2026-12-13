@@ -33,12 +33,13 @@ class VideoEncoderPipeline(
     private var currentDpi = 320
     @Volatile private var cachedConfig: ByteArray? = null
 
-    private fun align16(v: Int): Int = maxOf(64, (v / 16) * 16)
+    // Exact scrcpy alignment: multiple of 8 (keeps 2400x1080 at exact 1:1 pixels instead of 1072 fractional blur!)
+    private fun align8(v: Int): Int = maxOf(64, v and 7.inv())
 
     private fun computeSize(displayW: Int, displayH: Int): Pair<Int, Int> {
         val longSide = maxOf(displayW, displayH).coerceAtLeast(1)
         val scale = minOf(1.0f, maxLongSide.toFloat() / longSide.toFloat())
-        return align16((displayW * scale).toInt()) to align16((displayH * scale).toInt())
+        return align8((displayW * scale).toInt()) to align8((displayH * scale).toInt())
     }
 
     @Synchronized
@@ -80,6 +81,8 @@ class VideoEncoderPipeline(
             MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         }
 
+        // Exact scrcpy-style clean MediaCodec format:
+        // Avoids MediaTek KEY_LOW_LATENCY/CBR quality degradation and 1s I-frame pulsing.
         val format = MediaFormat.createVideoFormat(
             if (isHevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC,
             width,
@@ -87,14 +90,10 @@ class VideoEncoderPipeline(
         ).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
-            // CBR forces MediaTek/Snapdragon encoders to allocate the full target bitrate without starving UI text
-            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)
             setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
-            setInteger(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
+            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
             setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
             setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_FULL)
             setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
@@ -103,9 +102,6 @@ class VideoEncoderPipeline(
             } else {
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
                 setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel51)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             }
             setInteger(MediaFormat.KEY_PRIORITY, 0)
         }
