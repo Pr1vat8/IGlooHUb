@@ -30,6 +30,7 @@ class VideoEncoderPipeline(
     private var currentW = 0
     private var currentH = 0
     private var currentDpi = 320
+    private var cachedConfig: ByteArray? = null
 
     private fun align16(v: Int): Int = maxOf(64, (v / 16) * 16)
 
@@ -83,6 +84,7 @@ class VideoEncoderPipeline(
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
             setInteger(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000) // 100ms repeat on static screens
             if (isHevc) {
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
@@ -108,16 +110,50 @@ class VideoEncoderPipeline(
                 val outBuf = mc.getOutputBuffer(index)
                 if (outBuf != null && info.size > 0) {
                     var flags = if (isHevc) NativeP1Bridge.FLAG_H265 else 0
-                    val isKey = (info.flags and (MediaCodec.BUFFER_FLAG_KEY_FRAME or MediaCodec.BUFFER_FLAG_CODEC_CONFIG)) != 0
-                    if (isKey) flags = flags or NativeP1Bridge.FLAG_KEYFRAME
-                    NativeP1Bridge.nativePushDirectBuffer(
-                        NativeP1Bridge.STREAM_VIDEO,
-                        flags,
-                        info.presentationTimeUs,
-                        outBuf,
-                        info.offset,
-                        info.size
-                    )
+                    val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                    val isKey = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+
+                    if (isConfig) {
+                        val copy = ByteArray(info.size)
+                        outBuf.position(info.offset)
+                        outBuf.get(copy, 0, info.size)
+                        cachedConfig = copy
+                        flags = flags or NativeP1Bridge.FLAG_KEYFRAME
+                        NativeP1Bridge.nativePushDirectBuffer(
+                            NativeP1Bridge.STREAM_VIDEO,
+                            flags,
+                            info.presentationTimeUs,
+                            outBuf,
+                            info.offset,
+                            info.size
+                        )
+                    } else {
+                        if (isKey) {
+                            flags = flags or NativeP1Bridge.FLAG_KEYFRAME
+                            // Always replay SPS/PPS/VPS before every IDR keyframe so late-joining OBS locks on in <1s
+                            cachedConfig?.let { cfg ->
+                                val cfgBuf = java.nio.ByteBuffer.allocateDirect(cfg.size)
+                                cfgBuf.put(cfg)
+                                cfgBuf.flip()
+                                NativeP1Bridge.nativePushDirectBuffer(
+                                    NativeP1Bridge.STREAM_VIDEO,
+                                    flags,
+                                    info.presentationTimeUs,
+                                    cfgBuf,
+                                    0,
+                                    cfg.size
+                                )
+                            }
+                        }
+                        NativeP1Bridge.nativePushDirectBuffer(
+                            NativeP1Bridge.STREAM_VIDEO,
+                            flags,
+                            info.presentationTimeUs,
+                            outBuf,
+                            info.offset,
+                            info.size
+                        )
+                    }
                 }
                 mc.releaseOutputBuffer(index, false)
             }
@@ -153,6 +189,7 @@ class VideoEncoderPipeline(
         try { codec?.stop(); codec?.release() } catch (_: Exception) {}
         virtualDisplay = null
         codec = null
+        cachedConfig = null
     }
 
     @Synchronized
