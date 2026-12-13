@@ -16,7 +16,7 @@ object NativeP1Bridge {
         System.loadLibrary("igloohub_p1")
     }
 
-    external fun nativeStart(slot: Int, lanHost: String, port: Int)
+    external fun nativeStart(slot: Int, lanHost: String, port: Int, preferLan: Boolean = false)
     external fun nativeStop()
     external fun nativePushDirectBuffer(
         streamType: Int,
@@ -27,4 +27,5 @@ object NativeP1Bridge {
         length: Int
     )
     external fun nativeActiveTransport(): Int
+    external fun nativeConsumeIdrRequest(): Boolean
 }

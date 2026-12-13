@@ -12,11 +12,13 @@ import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.view.Display
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
@@ -35,6 +37,8 @@ class BroadcastForegroundService : Service() {
     private var gameAudio: GameAudioCapture? = null
     private var signalWs: WebSocket? = null
     private var displayManager: DisplayManager? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
     private val telemetryExec = Executors.newSingleThreadScheduledExecutor()
 
@@ -72,7 +76,8 @@ class BroadcastForegroundService : Service() {
         val slot = intent?.getIntExtra(EXTRA_SLOT, 1)?.coerceIn(1, 8) ?: 1
         val signalUrl = intent?.getStringExtra(EXTRA_SIGNAL_URL).orEmpty()
         val lanHost = intent?.getStringExtra(EXTRA_LAN_HOST).orEmpty()
-        val bitrateMbps = intent?.getIntExtra(EXTRA_BITRATE_MBPS, 40) ?: 40
+        val preferLan = intent?.getBooleanExtra(EXTRA_PREFER_LAN, false) ?: false
+        val bitrateMbps = intent?.getIntExtra(EXTRA_BITRATE_MBPS, 60) ?: 60
         val useHevc = intent?.getBooleanExtra(EXTRA_USE_HEVC, false) ?: false
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -88,11 +93,12 @@ class BroadcastForegroundService : Service() {
         }
 
         startAsForeground(slot)
+        acquireLowLatencyLocks()
 
         val mpm = getSystemService(MediaProjectionManager::class.java)
         projection = mpm.getMediaProjection(resultCode, resultData)
 
-        NativeP1Bridge.nativeStart(slot, lanHost, 19000 + slot)
+        NativeP1Bridge.nativeStart(slot, lanHost, 19000 + slot, preferLan)
 
         projection?.let { proj ->
             val mainHandler = Handler(Looper.getMainLooper())
@@ -119,11 +125,42 @@ class BroadcastForegroundService : Service() {
             displayManager?.registerDisplayListener(displayListener, mainHandler)
         }
 
+        // Poll native P1 control channel for instant OBS IDR keyframe requests (200ms)
+        telemetryExec.scheduleAtFixedRate({
+            if (NativeP1Bridge.nativeConsumeIdrRequest()) {
+                videoPipeline?.requestSyncFrame()
+            }
+        }, 150, 200, TimeUnit.MILLISECONDS)
+
         if (signalUrl.isNotBlank()) {
             connectSignaling(signalUrl, slot, bitrateMbps, useHevc)
         }
 
         return START_NOT_STICKY
+    }
+
+    private fun acquireLowLatencyLocks() {
+        try {
+            val wm = applicationContext.getSystemService(WifiManager::class.java)
+            val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wm?.createWifiLock(lockMode, "IglooHub:5GHzLowLatency")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Exception) {}
+
+        try {
+            val pm = getSystemService(PowerManager::class.java)
+            wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "IglooHub:BroadcastWake")?.apply {
+                setReferenceCounted(false)
+                acquire(6 * 60 * 60 * 1000L) // 6h safety cap
+            }
+        } catch (_: Exception) {}
     }
 
     private fun startAsForeground(slot: Int) {
@@ -190,6 +227,10 @@ class BroadcastForegroundService : Service() {
 
     override fun onDestroy() {
         try { displayManager?.unregisterDisplayListener(displayListener) } catch (_: Exception) {}
+        try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+        wifiLock = null
+        wakeLock = null
         telemetryExec.shutdownNow()
         signalWs?.close(1000, "Stopped")
         gameAudio?.stop()
@@ -204,6 +245,7 @@ class BroadcastForegroundService : Service() {
         const val EXTRA_SLOT = "slot"
         const val EXTRA_SIGNAL_URL = "signal_url"
         const val EXTRA_LAN_HOST = "lan_host"
+        const val EXTRA_PREFER_LAN = "prefer_lan"
         const val EXTRA_BITRATE_MBPS = "bitrate_mbps"
         const val EXTRA_USE_HEVC = "use_hevc"
         const val EXTRA_RESULT_CODE = "result_code"

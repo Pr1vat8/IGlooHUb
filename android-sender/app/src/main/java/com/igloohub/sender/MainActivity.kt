@@ -21,10 +21,13 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
     private lateinit var statusPill: TextView
     private lateinit var pairStatusText: TextView
+    private lateinit var lanDiscoveryStatus: TextView
+    private lateinit var scanLanBtn: TextView
     private lateinit var signalInput: EditText
     private lateinit var lanInput: EditText
     private lateinit var advancedContainer: LinearLayout
@@ -39,11 +42,14 @@ class MainActivity : AppCompatActivity() {
     private val bitrateButtons = mutableListOf<Pair<Int, TextView>>()
     private val codecButtons = mutableListOf<Pair<Boolean, TextView>>()
     private val modeButtons = mutableListOf<Pair<Boolean, TextView>>()
+    private val linkButtons = mutableListOf<Pair<Boolean, TextView>>()
+    private val discoveryExec = Executors.newSingleThreadExecutor()
 
     private var selectedSlot = 1
-    private var selectedBitrateMbps = 40
+    private var selectedBitrateMbps = 80
     private var useHevc = false // Default H.264 High Profile (ultra crisp); user can toggle H.265 anytime
     private var fullScreenMirror = true
+    private var preferLan = true // Default 5GHz Wireless Priority with automatic USB failover
     private var isLive = false
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -78,6 +84,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra(BroadcastForegroundService.EXTRA_SLOT, selectedSlot)
                 putExtra(BroadcastForegroundService.EXTRA_SIGNAL_URL, signalInput.text.toString().trim())
                 putExtra(BroadcastForegroundService.EXTRA_LAN_HOST, lanInput.text.toString().trim())
+                putExtra(BroadcastForegroundService.EXTRA_PREFER_LAN, preferLan)
                 putExtra(BroadcastForegroundService.EXTRA_BITRATE_MBPS, selectedBitrateMbps)
                 putExtra(BroadcastForegroundService.EXTRA_USE_HEVC, useHevc)
                 putExtra(BroadcastForegroundService.EXTRA_RESULT_CODE, result.resultCode)
@@ -96,6 +103,8 @@ class MainActivity : AppCompatActivity() {
 
         statusPill = findViewById(R.id.statusPill)
         pairStatusText = findViewById(R.id.pairStatusText)
+        lanDiscoveryStatus = findViewById(R.id.lanDiscoveryStatus)
+        scanLanBtn = findViewById(R.id.scanLanBtn)
         signalInput = findViewById(R.id.signalInput)
         lanInput = findViewById(R.id.lanInput)
         advancedContainer = findViewById(R.id.advancedContainer)
@@ -107,10 +116,13 @@ class MainActivity : AppCompatActivity() {
         teleBattery = findViewById(R.id.teleBattery)
 
         loadPrefs()
+        buildLinkPills()
         buildModePills()
         buildSlotPills()
         buildCodecPills()
         buildBitratePills()
+
+        scanLanBtn.setOnClickListener { scanForObsPc() }
 
         toggleAdvancedBtn.setOnClickListener {
             val showing = advancedContainer.visibility == View.VISIBLE
@@ -131,6 +143,7 @@ class MainActivity : AppCompatActivity() {
 
         applyDeepLink(intent?.data)
         refreshPairStatus()
+        scanForObsPc()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -141,7 +154,69 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         uiHandler.removeCallbacks(telemetryTick)
+        discoveryExec.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun scanForObsPc() {
+        lanDiscoveryStatus.text = "Scanning 5GHz LAN for OBS PC..."
+        lanDiscoveryStatus.setTextColor(Color.parseColor("#8495AD"))
+        discoveryExec.execute {
+            val found = LanDiscovery.discover(1200)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (found != null) {
+                    lanInput.setText(found.ipAddress)
+                    savePrefs()
+                    lanDiscoveryStatus.text = "OBS PC Found: ${found.hostName} (${found.ipAddress})"
+                    lanDiscoveryStatus.setTextColor(Color.parseColor("#6EE7B7"))
+                } else {
+                    val savedIp = lanInput.text.toString().trim()
+                    if (savedIp.isNotEmpty()) {
+                        lanDiscoveryStatus.text = "Saved 5GHz PC: $savedIp (tap Scan to refresh)"
+                        lanDiscoveryStatus.setTextColor(Color.parseColor("#38BDF8"))
+                    } else {
+                        lanDiscoveryStatus.text = "No OBS PC found yet — open OBS on 5GHz LAN or plug USB"
+                        lanDiscoveryStatus.setTextColor(Color.parseColor("#8495AD"))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildLinkPills() {
+        val row = findViewById<LinearLayout>(R.id.linkRow)
+        row.removeAllViews()
+        linkButtons.clear()
+
+        val links = listOf(true to "5GHz Wireless\n(USB Failover)", false to "Wired USB\n(5GHz Failover)")
+        links.forEachIndexed { idx, (lanFirst, label) ->
+            val btn = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                    marginEnd = if (idx == 0) dp(8) else 0
+                }
+                setOnClickListener {
+                    preferLan = lanFirst
+                    savePrefs()
+                    refreshLinkPills()
+                }
+            }
+            linkButtons.add(lanFirst to btn)
+            row.addView(btn)
+        }
+        refreshLinkPills()
+    }
+
+    private fun refreshLinkPills() {
+        for ((lanFirst, btn) in linkButtons) {
+            val active = lanFirst == preferLan
+            btn.setBackgroundResource(if (active) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary)
+            btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#C9D5E8"))
+        }
     }
 
     private fun buildModePills() {
@@ -258,7 +333,7 @@ class MainActivity : AppCompatActivity() {
         row.removeAllViews()
         bitrateButtons.clear()
 
-        val presets = listOf(20 to "20M\nWAN", 40 to "40M\nLAN", 60 to "60M\nUSB Pro")
+        val presets = listOf(40 to "40M\nLAN", 60 to "60M\nPro", 80 to "80M\n5GHz+", 100 to "100M\nMezz")
         presets.forEachIndexed { idx, (mbps, label) ->
             val btn = TextView(this).apply {
                 text = label
@@ -319,6 +394,9 @@ class MainActivity : AppCompatActivity() {
         uri.getQueryParameter("signal")?.let {
             signalInput.setText(it)
         }
+        uri.getQueryParameter("lan")?.let {
+            lanInput.setText(it)
+        }
         savePrefs()
     }
 
@@ -337,9 +415,11 @@ class MainActivity : AppCompatActivity() {
     private fun loadPrefs() {
         val prefs = getSharedPreferences("igloohub_pov", MODE_PRIVATE)
         selectedSlot = prefs.getInt("slot", 1).coerceIn(1, 8)
-        selectedBitrateMbps = prefs.getInt("bitrate", 40)
+        selectedBitrateMbps = prefs.getInt("bitrate", 80)
+        if (selectedBitrateMbps !in listOf(40, 60, 80, 100)) selectedBitrateMbps = 80
         useHevc = prefs.getBoolean("use_hevc", false)
         fullScreenMirror = prefs.getBoolean("full_screen_mirror", true)
+        preferLan = prefs.getBoolean("prefer_lan", true)
         signalInput.setText(prefs.getString("signal", ""))
         lanInput.setText(prefs.getString("lan", ""))
     }
@@ -350,6 +430,7 @@ class MainActivity : AppCompatActivity() {
             .putInt("bitrate", selectedBitrateMbps)
             .putBoolean("use_hevc", useHevc)
             .putBoolean("full_screen_mirror", fullScreenMirror)
+            .putBoolean("prefer_lan", preferLan)
             .putString("signal", signalInput.text.toString().trim())
             .putString("lan", lanInput.text.toString().trim())
             .apply()

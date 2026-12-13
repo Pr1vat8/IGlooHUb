@@ -1,4 +1,14 @@
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 #include "pov_hub.hpp"
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 
@@ -87,10 +97,12 @@ void PovHub::start_all() {
         pipe->transport->start();
         slots_[i] = std::move(pipe);
     }
+    discovery_thread_ = std::thread(&PovHub::discovery_loop, this);
 }
 
 void PovHub::stop_all() {
     if (!started_.exchange(false)) return;
+    if (discovery_thread_.joinable()) discovery_thread_.join();
 #ifdef IGLOOHUB_HAS_LIBDATACHANNEL
     if (signal_ws_) {
         signal_ws_->close();
@@ -204,7 +216,19 @@ void PovHub::on_p1_packet(int slot_num, const p1_packet_header_t& hdr, const uin
             if (pipe->video.current_codec() != target) {
                 pipe->video.init(target);
             }
-            pipe->video.decode_packet(payload, hdr.payload_len, hdr.pts_us, (hdr.flags & P1_FLAG_KEYFRAME) != 0);
+            const bool is_key = (hdr.flags & P1_FLAG_KEYFRAME) != 0;
+            const bool ok = pipe->video.decode_packet(payload, hdr.payload_len, hdr.pts_us, is_key);
+            if (!ok && !is_key && pipe->transport) {
+                const uint64_t now_ms = static_cast<uint64_t>(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch()
+                    ).count()
+                );
+                uint64_t prev = pipe->last_idr_req_ms.load(std::memory_order_relaxed);
+                if (now_ms - prev > 1500 && pipe->last_idr_req_ms.compare_exchange_strong(prev, now_ms)) {
+                    pipe->transport->request_idr();
+                }
+            }
             break;
         }
         case P1_STREAM_GAME_AUDIO: {
@@ -228,6 +252,63 @@ void PovHub::on_p1_packet(int slot_num, const p1_packet_header_t& hdr, const uin
         default:
             break;
     }
+}
+
+void PovHub::discovery_loop() {
+#ifdef _WIN32
+    SOCKET sock = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock == INVALID_SOCKET) return;
+    DWORD timeout_ms = 500;
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout_ms), sizeof(timeout_ms));
+#else
+    int sock = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock < 0) return;
+    timeval tv{0, 500000};
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+#endif
+
+    int reuse = 1;
+    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
+    int bcast = 1;
+    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&bcast), sizeof(bcast));
+
+    sockaddr_in bind_addr{};
+    bind_addr.sin_family = AF_INET;
+    bind_addr.sin_addr.s_addr = INADDR_ANY;
+    bind_addr.sin_port = htons(kDiscoveryUdpPort);
+    if (::bind(sock, reinterpret_cast<sockaddr*>(&bind_addr), sizeof(bind_addr)) != 0) {
+#ifdef _WIN32
+        closesocket(sock);
+#else
+        close(sock);
+#endif
+        return;
+    }
+
+    char host_buf[128] = "OBS-PC";
+    ::gethostname(host_buf, sizeof(host_buf) - 1);
+    host_buf[sizeof(host_buf) - 1] = '\0';
+    const std::string reply = std::string("IGLOOHUB_OBS|") + host_buf + "|" +
+        std::to_string(kBaseTcpPort) + "|" + std::to_string(kMobileSlotCount);
+
+    char rx[256]{};
+    while (started_.load(std::memory_order_relaxed)) {
+        sockaddr_in from{};
+        socklen_t from_len = sizeof(from);
+        const int n = ::recvfrom(sock, rx, sizeof(rx) - 1, 0, reinterpret_cast<sockaddr*>(&from), &from_len);
+        if (n <= 0) continue;
+        rx[n] = '\0';
+        if (std::strncmp(rx, "IGLOOHUB_DISCOVER", 17) == 0) {
+            ::sendto(sock, reply.c_str(), static_cast<int>(reply.size()), 0,
+                     reinterpret_cast<const sockaddr*>(&from), from_len);
+        }
+    }
+
+#ifdef _WIN32
+    closesocket(sock);
+#else
+    close(sock);
+#endif
 }
 
 } // namespace igloohub

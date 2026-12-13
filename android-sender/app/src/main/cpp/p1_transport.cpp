@@ -17,11 +17,13 @@ P1Transport::~P1Transport() {
     stop();
 }
 
-void P1Transport::start(int slot, const std::string& lan_host, uint16_t port) {
+void P1Transport::start(int slot, const std::string& lan_host, uint16_t port, bool prefer_lan) {
     stop();
     slot_ = slot;
     lan_host_ = lan_host;
     port_ = port;
+    prefer_lan_ = prefer_lan;
+    idr_requested_.store(false, std::memory_order_relaxed);
     running_.store(true, std::memory_order_release);
     worker_ = std::thread(&P1Transport::sender_loop, this);
 }
@@ -105,11 +107,27 @@ int P1Transport::connect_tcp(const std::string& host, uint16_t port, int timeout
         }
     }
 
-    // Restore blocking mode + TCP_NODELAY for instant frame flush
+    // Restore blocking mode + TCP_NODELAY + 4 MB send buffer + DSCP EF QoS for 5GHz Mezzanine video
     fcntl(fd, F_SETFL, flags);
     int nodelay = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+    int sndbuf = 4 * 1024 * 1024;
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf));
+    int tos = 0xB8; // DSCP EF (Expedited Forwarding) for Wi-Fi WMM Video/Voice priority
+    setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, sizeof(tos));
     return fd;
+}
+
+void P1Transport::poll_control_rx(int fd) {
+    uint8_t ctrl[64];
+    const ssize_t n = ::recv(fd, ctrl, sizeof(ctrl), MSG_DONTWAIT);
+    if (n >= static_cast<ssize_t>(P1_HEADER_SIZE)) {
+        p1_packet_header_t hdr{};
+        std::memcpy(&hdr, ctrl, P1_HEADER_SIZE);
+        if (hdr.magic == P1_MAGIC && hdr.stream_type == P1_STREAM_CONTROL) {
+            idr_requested_.store(true, std::memory_order_release);
+        }
+    }
 }
 
 bool P1Transport::send_all(int fd, const uint8_t* data, size_t len) {
@@ -126,21 +144,36 @@ void P1Transport::sender_loop() {
     int fd = -1;
     while (running_.load(std::memory_order_relaxed)) {
         if (fd < 0) {
-            // 1. Try Wired USB localhost (adb reverse tcp:19001..19008)
-            fd = connect_tcp("127.0.0.1", port_, 250);
-            if (fd >= 0) {
-                active_transport_.store(P1_TRANSPORT_USB, std::memory_order_relaxed);
-            } else if (!lan_host_.empty()) {
-                // 2. Failover to 5GHz LAN TCP
-                fd = connect_tcp(lan_host_, port_, 600);
-                if (fd >= 0) active_transport_.store(P1_TRANSPORT_LAN, std::memory_order_relaxed);
+            if (prefer_lan_ && !lan_host_.empty()) {
+                // 5GHz LAN priority, with seamless USB failover
+                fd = connect_tcp(lan_host_, port_, 500);
+                if (fd >= 0) {
+                    active_transport_.store(P1_TRANSPORT_LAN, std::memory_order_relaxed);
+                } else {
+                    fd = connect_tcp("127.0.0.1", port_, 200);
+                    if (fd >= 0) active_transport_.store(P1_TRANSPORT_USB, std::memory_order_relaxed);
+                }
+            } else {
+                // 1. Try Wired USB localhost (adb reverse tcp:19001..19008)
+                fd = connect_tcp("127.0.0.1", port_, 200);
+                if (fd >= 0) {
+                    active_transport_.store(P1_TRANSPORT_USB, std::memory_order_relaxed);
+                } else if (!lan_host_.empty()) {
+                    // 2. Seamless failover to 5GHz LAN TCP
+                    fd = connect_tcp(lan_host_, port_, 500);
+                    if (fd >= 0) active_transport_.store(P1_TRANSPORT_LAN, std::memory_order_relaxed);
+                }
             }
             if (fd < 0) {
                 active_transport_.store(P1_TRANSPORT_OFFLINE, std::memory_order_relaxed);
-                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                std::this_thread::sleep_for(std::chrono::milliseconds(400));
                 continue;
             }
+            // Request an immediate IDR keyframe whenever a link connects or fails over
+            idr_requested_.store(true, std::memory_order_release);
         }
+
+        poll_control_rx(fd);
 
         QueuedPacket pkt;
         {

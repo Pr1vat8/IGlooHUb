@@ -1,5 +1,6 @@
 #include "transport_receiver.hpp"
 #include <array>
+#include <cstring>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -33,12 +34,35 @@ void TransportReceiver::start() {
 
 void TransportReceiver::stop() {
     if (!running_.exchange(false)) return;
+    {
+        std::lock_guard<std::mutex> lock(client_mutex_);
+        if (active_client_ != -1) {
+            close_sock(static_cast<sock_t>(active_client_));
+            active_client_ = -1;
+        }
+    }
     if (accept_thread_.joinable()) accept_thread_.join();
 }
 
 void TransportReceiver::on_datachannel_bytes(const uint8_t* data, size_t len) {
     connected_.store(true, std::memory_order_relaxed);
     demuxer_.feed(data, len);
+}
+
+void TransportReceiver::request_idr() {
+    std::lock_guard<std::mutex> lock(client_mutex_);
+    if (active_client_ == -1) return;
+    static constexpr char kPayload[3] = { 'I', 'D', 'R' };
+    uint8_t buf[P1_HEADER_SIZE + sizeof(kPayload)]{};
+    p1_packet_header_t hdr{};
+    hdr.magic = P1_MAGIC;
+    hdr.stream_type = P1_STREAM_CONTROL;
+    hdr.flags = P1_FLAG_KEYFRAME;
+    hdr.pts_us = 0;
+    hdr.payload_len = sizeof(kPayload);
+    std::memcpy(buf, &hdr, P1_HEADER_SIZE);
+    std::memcpy(buf + P1_HEADER_SIZE, kPayload, sizeof(kPayload));
+    ::send(static_cast<sock_t>(active_client_), reinterpret_cast<const char*>(buf), static_cast<int>(sizeof(buf)), 0);
 }
 
 void TransportReceiver::tcp_accept_loop() {
@@ -65,9 +89,17 @@ void TransportReceiver::tcp_accept_loop() {
 
         int nodelay = 1;
         setsockopt(client, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof(nodelay));
+        int rcvbuf = 4 * 1024 * 1024; // 4 MB receive buffer for 80-120 Mbps 5GHz Mezzanine bursts
+        setsockopt(client, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcvbuf), sizeof(rcvbuf));
+
+        {
+            std::lock_guard<std::mutex> lock(client_mutex_);
+            active_client_ = static_cast<intptr_t>(client);
+        }
 
         demuxer_.reset();
         connected_.store(true, std::memory_order_relaxed);
+        request_idr(); // Ask phone for an immediate keyframe on connect
 
         while (running_.load(std::memory_order_relaxed)) {
             const int n = ::recv(client, reinterpret_cast<char*>(rx.data()), static_cast<int>(rx.size()), 0);
@@ -76,6 +108,12 @@ void TransportReceiver::tcp_accept_loop() {
         }
 
         connected_.store(false, std::memory_order_relaxed);
+        {
+            std::lock_guard<std::mutex> lock(client_mutex_);
+            if (active_client_ == static_cast<intptr_t>(client)) {
+                active_client_ = -1;
+            }
+        }
         close_sock(client);
     }
 
