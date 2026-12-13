@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.view.Display
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -37,13 +38,26 @@ class BroadcastForegroundService : Service() {
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
     private val telemetryExec = Executors.newSingleThreadScheduledExecutor()
 
+    private fun currentDisplayBounds(): Triple<Int, Int, Int> {
+        val dpi = resources.displayMetrics.densityDpi
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val wm = getSystemService(WindowManager::class.java)
+            val bounds = wm?.maximumWindowMetrics?.bounds
+            if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                return Triple(bounds.width(), bounds.height(), dpi)
+            }
+        }
+        val dm = resources.displayMetrics
+        return Triple(dm.widthPixels, dm.heightPixels, dpi)
+    }
+
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
             if (displayId != Display.DEFAULT_DISPLAY) return
-            val dm = resources.displayMetrics
-            videoPipeline?.onDisplaySizeChanged(dm.widthPixels, dm.heightPixels, dm.densityDpi)
+            val (w, h, dpi) = currentDisplayBounds()
+            videoPipeline?.onDisplaySizeChanged(w, h, dpi)
         }
     }
 
@@ -89,12 +103,12 @@ class BroadcastForegroundService : Service() {
                 }
             }, mainHandler)
 
-            val dm = resources.displayMetrics
+            val (w, h, dpi) = currentDisplayBounds()
             videoPipeline = VideoEncoderPipeline(
                 bitrateBps = bitrateMbps * 1_000_000,
                 preferHevc = useHevc
             ).apply {
-                start(proj, dm.widthPixels, dm.heightPixels, dm.densityDpi)
+                start(proj, w, h, dpi)
             }
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 try {
