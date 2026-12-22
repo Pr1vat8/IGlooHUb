@@ -131,23 +131,38 @@ jobs:
             "-DOBS_DEPS_DIR=$depsDir"
           cmake --build build-obs --config Release
           Get-Item build-obs/Release/igloohub-mobile-pov.dll
-      - name: Upload Windows OBS Plugin artifact
+
+          cmake -S obs-srt-plugin -B build-obs-srt -A x64 `
+            "-DOBS_INCLUDE_DIR=$root/obs-sdk/include" `
+            "-DOBS_LIB=$root/obs-sdk/lib/obs.lib" `
+            "-DOBS_DEPS_DIR=$depsDir"
+          cmake --build build-obs-srt --config Release
+          Get-Item build-obs-srt/Release/igloohub-srt-receiver.dll
+      - name: Upload Windows OBS Plugin artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: igloohub-mobile-pov-windows-x64
-          path: build-obs/Release/igloohub-mobile-pov.dll
-      - name: Publish latest Windows OBS Plugin to GitHub Releases
+          name: igloohub-obs-plugins-windows-x64
+          path: |
+            build-obs/Release/igloohub-mobile-pov.dll
+            build-obs-srt/Release/igloohub-srt-receiver.dll
+      - name: Publish latest Windows OBS Plugins to GitHub Releases
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          DLL_PATH="build-obs/Release/igloohub-mobile-pov.dll"
+          DLL_POV="build-obs/Release/igloohub-mobile-pov.dll"
+          DLL_SRT="build-obs-srt/Release/igloohub-srt-receiver.dll"
           if gh release view obs-plugin-latest >/dev/null 2>&1; then
-            gh release upload obs-plugin-latest "$DLL_PATH#igloohub-mobile-pov.dll" --clobber
+            gh release upload obs-plugin-latest \
+              "$DLL_POV#igloohub-mobile-pov.dll" \
+              "$DLL_SRT#igloohub-srt-receiver.dll" \
+              --clobber
           else
-            gh release create obs-plugin-latest "$DLL_PATH#igloohub-mobile-pov.dll" \
-              --title "IglooHub OBS Studio Plugin (Windows x64 Latest)" \
-              --notes "Native C++20 libobs D3D11VA Mobile POV Switcher plugin for OBS Studio 33+ (Windows x64)." \
+            gh release create obs-plugin-latest \
+              "$DLL_POV#igloohub-mobile-pov.dll" \
+              "$DLL_SRT#igloohub-srt-receiver.dll" \
+              --title "IglooHub OBS Studio Plugins (Windows x64 Latest)" \
+              --notes "Native C++20 libobs D3D11VA Mobile POV Switcher & Ultra-Low-Latency SRT Receiver plugins for OBS Studio 33+ (Windows x64)." \
               --prerelease
           fi
