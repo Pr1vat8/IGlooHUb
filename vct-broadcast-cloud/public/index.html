@@ -243,12 +243,24 @@
                 </div>
               </div>
 
-              <div class="url-card" id="mobileSignalCard">
+              <div class="url-card" id="mobileOverlayCard">
                 <div class="url-card-top">
-                  <h3>Mobile POV Signaling (OBS Plugin)</h3>
+                  <h3>Mobile POV Switcher Overlay (IglooCaster WHIP)</h3>
                   <span class="ig-badge ig-badge-accent">Mobile key</span>
                 </div>
-                <p class="url-card-desc">Connect the native OBS Mobile POV plugin and Android P1 senders for 8-slot P2P WebRTC signaling.</p>
+                <p class="url-card-desc">Add as a 1920×1080 Browser Source (check "Control audio via OBS") for 0 ms 8-slot VDO.Ninja WHIP &amp; WebRTC player POV switching.</p>
+                <div class="url-box">
+                  <span id="mobileOverlayUrl"></span>
+                  <button type="button" class="ig-btn ig-btn-sm" data-copy="mobileOverlayUrl">Copy</button>
+                </div>
+              </div>
+
+              <div class="url-card" id="mobileSignalCard">
+                <div class="url-card-top">
+                  <h3>Mobile POV Signaling (Native OBS Plugin)</h3>
+                  <span class="ig-badge ig-badge-accent">Mobile key</span>
+                </div>
+                <p class="url-card-desc">Optional: connect the native C++ OBS Mobile POV plugin for local P1 USB / 5 GHz LAN mirroring.</p>
                 <div class="url-box">
                   <span id="mobileSignalUrl"></span>
                   <button type="button" class="ig-btn ig-btn-sm" data-copy="mobileSignalUrl">Copy</button>
@@ -368,7 +380,7 @@
     </main>
   </div>
 
-  <script src="/js/igloo-ui.js?v=7"></script>
-  <script src="/js/hub.js?v=7"></script>
+  <script src="/js/igloo-ui.js?v=8"></script>
+  <script src="/js/hub.js?v=8"></script>
 </body>
 </html>

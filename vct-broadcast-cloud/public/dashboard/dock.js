@@ -193,4 +193,71 @@
   nodecg.Replicant('scoreboardProgram').on('change', v => { scoreProgram = v; renderTeamsAndScores(); });
   nodecg.Replicant('showcaseDraft').on('change', v => { showcaseDraft = v; renderTeamsAndScores(); });
   nodecg.Replicant('showcaseProgram').on('change', v => { showcaseProgram = v; renderTeamsAndScores(); });
+
+  // --- Mobile POV (IglooCaster WHIP / P1) Quick-Cut inside OBS Dock ---
+  let mobileState = null;
+  let mobileWs = null;
+  const povGridEl = $('dockPovGrid');
+  const povAirEl = $('povAir');
+  const povClearBtn = $('dockClearPov');
+
+  function renderDockPov() {
+    if (!povGridEl || !mobileState) return;
+    const active = mobileState.activeSlot || 0;
+    if (povAirEl) {
+      povAirEl.textContent = active > 0 ? `POV 0${active}` : 'OFF';
+      povAirEl.classList.toggle('on', active > 0);
+    }
+    povGridEl.replaceChildren(...(mobileState.slots || []).map(slot => {
+      const isLive = active === slot.slot;
+      const isArmed = Boolean(slot.resolvedEmbedUrl && slot.armed !== false) || Boolean(slot.connected);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pov-dock-btn' + (isLive ? ' primary' : '') + (isArmed ? ' is-armed' : '');
+      const top = document.createElement('strong');
+      top.textContent = `0${slot.slot}`;
+      const sub = document.createElement('span');
+      sub.textContent = slot.playerName || slot.teamAbbr || (isArmed ? 'ARMED' : 'IDLE');
+      btn.append(top, sub);
+      btn.addEventListener('click', () => {
+        runAction(() => request('mobileSetActivePov', { slot: slot.slot }), `Cut to Mobile POV 0${slot.slot}.`);
+      });
+      return btn;
+    }));
+  }
+
+  if (povClearBtn) {
+    povClearBtn.addEventListener('click', () => {
+      runAction(() => request('mobileSetActivePov', { slot: 0 }), 'Mobile POV cut off air.');
+    });
+  }
+
+  function connectDockMobileWs() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const q = new URLSearchParams({ role: 'dashboard' });
+    if (ctx.key) q.set('key', ctx.key);
+    mobileWs = new WebSocket(`${proto}//${location.host}/api/mobile/signal?${q.toString()}`);
+    mobileWs.addEventListener('message', (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if ((msg.type === 'mobile_init' || msg.type === 'mobile_state') && msg.state) {
+          mobileState = msg.state;
+          renderDockPov();
+        } else if (msg.type === 'pov_cut' && mobileState) {
+          mobileState.activeSlot = msg.slot;
+          renderDockPov();
+        }
+      } catch (_) {}
+    });
+    mobileWs.addEventListener('close', () => setTimeout(connectDockMobileWs, 3000));
+    mobileWs.addEventListener('error', () => { try { mobileWs.close(); } catch (_) {} });
+  }
+
+  request('mobileGetState').then((st) => {
+    if (st) {
+      mobileState = st;
+      renderDockPov();
+    }
+  }).catch(() => {});
+  connectDockMobileWs();
 })();

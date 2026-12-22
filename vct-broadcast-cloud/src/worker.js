@@ -27,7 +27,8 @@ const CSP_HTML = [
   "img-src 'self' data: blob: https://valorant-api.com https://media.valorant-api.com",
   "font-src 'self' data:",
   "connect-src 'self' ws: wss: https://valorant-api.com",
-  "frame-src 'self'",
+  "media-src 'self' blob: https: http:",
+  "frame-src 'self' https: http:",
   "frame-ancestors 'self'",
   "base-uri 'self'",
   "form-action 'self'"

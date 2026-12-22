@@ -1,4 +1,11 @@
-/* IglooHub Mobile POV 8-Slot Switcher */
+/* IglooHub Mobile POV 8-Slot Switcher (IglooCaster WHIP + Custom WHEP + Native P1) */
+.top-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .pov-summary {
   display: flex;
   align-items: center;
@@ -40,7 +47,7 @@
 
 .pov-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 325px), 1fr));
   gap: 14px;
 }
 
@@ -51,13 +58,13 @@
   padding: 15px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 10px;
   box-shadow: var(--ig-highlight), var(--ig-shadow-sm);
   transition: border-color 0.14s ease;
 }
 
 .pov-card.is-online {
-  border-color: rgba(45, 212, 150, 0.28);
+  border-color: rgba(0, 229, 255, 0.34);
 }
 
 .pov-card.is-active {
@@ -76,6 +83,13 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+.pov-slot-id strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pov-num {
@@ -90,6 +104,7 @@
   font-variant-numeric: tabular-nums;
   display: grid;
   place-items: center;
+  flex-shrink: 0;
 }
 
 .pov-card.is-active .pov-num {
@@ -115,6 +130,18 @@
   background: rgba(148, 169, 201, 0.1);
   color: var(--ig-muted);
   border: 1px solid rgba(148, 169, 201, 0.18);
+}
+
+.transport-pill.whip {
+  background: rgba(0, 229, 255, 0.14);
+  color: #67e8f9;
+  border-color: rgba(0, 229, 255, 0.42);
+}
+
+.transport-pill.embed {
+  background: rgba(167, 139, 250, 0.15);
+  color: #ddd6fe;
+  border-color: rgba(167, 139, 250, 0.4);
 }
 
 .transport-pill.usb {
@@ -145,6 +172,79 @@
   min-height: 34px;
   padding: 5px 9px;
   font-size: 12.5px;
+}
+
+/* IglooCaster Token & Quick Actions Box */
+.caster-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--ig-panel-alt, #0b1018);
+  border: 1px solid var(--ig-border);
+}
+
+.caster-token-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.caster-token-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--ig-muted);
+}
+
+.caster-token-val {
+  font-family: var(--ig-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #67e8f9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.caster-token-val.is-empty {
+  color: var(--ig-muted);
+  font-family: inherit;
+  font-weight: 500;
+}
+
+.caster-mini-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.caster-mini-btns button {
+  min-height: 26px;
+  padding: 3px 8px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+/* Single-slot on-demand monitor preview (freed immediately when closed) */
+.slot-preview-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #05080f;
+  border: 1px solid rgba(0, 229, 255, 0.35);
+}
+
+.slot-preview-wrap iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
 }
 
 .pov-telemetry {
@@ -190,7 +290,7 @@
 
 .audio-row {
   display: grid;
-  grid-template-columns: 52px auto minmax(0, 1fr) 38px;
+  grid-template-columns: 56px auto minmax(0, 1fr) 38px;
   align-items: center;
   gap: 7px;
   font-size: 11px;
@@ -242,6 +342,60 @@
   font-size: 12px;
 }
 
+/* Modal Enhancements */
+.pov-modal {
+  max-width: 580px;
+  width: min(94vw, 580px);
+}
+
+.modal-section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ig-border);
+}
+
+.modal-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 560px) {
+  .modal-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mono-input {
+  font-family: var(--ig-mono);
+  font-size: 12px;
+}
+
+.check-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  font-size: 12px;
+  color: var(--ig-text-soft);
+}
+
+.check-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.inline-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mt-sm {
+  margin-top: 10px;
+}
+
 .pair-box {
   background: var(--ig-panel-alt);
   border: 1px solid var(--ig-border);
@@ -251,7 +405,7 @@
   font-size: 11px;
   color: #bfd6f6;
   word-break: break-all;
-  margin: 6px 0 12px;
+  margin: 6px 0 10px;
 }
 
 .pair-field-head {

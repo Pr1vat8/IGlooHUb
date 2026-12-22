@@ -88,6 +88,17 @@
       dockCard.hidden = true;
     }
 
+    const mobileOverlayCard = document.getElementById('mobileOverlayCard');
+    if (mobileOverlayCard) {
+      if (currentUser?.mobileKey) {
+        mobileOverlayCard.hidden = false;
+        document.getElementById('mobileOverlayUrl').textContent =
+          `${location.origin}/graphics/mobile-pov.html?key=${encodeURIComponent(currentUser.mobileKey)}`;
+      } else {
+        mobileOverlayCard.hidden = true;
+      }
+    }
+
     const mobileCard = document.getElementById('mobileSignalCard');
     if (mobileCard) {
       if (currentUser?.mobileKey) {

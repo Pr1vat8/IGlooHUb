@@ -333,7 +333,60 @@ async function runTests() {
     assert.equal((await fetch(`${baseUrl}/dashboard/mobile-pov.html`, { headers: { cookie: sbEditor.cookie } })).status, 403);
     assert.equal((await fetch(`${baseUrl}/dashboard/mobile-pov.html`, { headers: { cookie: mgr.cookie } })).status, 200);
 
-    console.log('PASS: Security baseline, RBAC, tenant isolation, backup/export/import, P1 protocol & Mobile POV all verified.');
+    // 14. IglooCaster VDO.Ninja WHIP tokens, embed URL generation, XSS URL rejection, and OBS Mobile POV overlay
+    const genTokRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'mobileGenerateToken', payload: { slot: 1 } })
+    });
+    assert.equal(genTokRes.status, 200);
+    const genTokBody = (await genTokRes.json()).result;
+    assert.ok(genTokBody.token.startsWith('igloo_pov1_'), 'Generated WHIP token must match slot prefix');
+    assert.ok(genTokBody.resolvedEmbedUrl.includes(`whipview=${genTokBody.token}`), 'Resolved embed URL must include whipview token');
+    assert.ok(genTokBody.resolvedEmbedUrl.includes('stereo=1'), 'Resolved embed URL must enable stereo by default');
+
+    const updateWhipRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({
+        name: 'mobileUpdateSlot',
+        payload: { slot: 1, playerName: 'TENZ', teamAbbr: 'SEN', vdoBuffer: '500', vdoMeshcast: true, vdoCustomQuery: 'bitrate=9000' }
+      })
+    });
+    assert.equal(updateWhipRes.status, 200);
+    const updatedSlot1 = (await updateWhipRes.json()).result.slot;
+    assert.equal(updatedSlot1.playerName, 'TENZ');
+    assert.equal(updatedSlot1.teamAbbr, 'SEN');
+    assert.ok(updatedSlot1.resolvedEmbedUrl.includes('buffer=500'));
+    assert.ok(updatedSlot1.resolvedEmbedUrl.includes('&meshcast'));
+    assert.ok(updatedSlot1.resolvedEmbedUrl.includes('bitrate=9000'));
+
+    // Reject javascript: XSS in customEmbedUrl
+    const badEmbedRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({
+        name: 'mobileUpdateSlot',
+        payload: { slot: 2, ingestMode: 'embed', customEmbedUrl: 'javascript:alert(1)' }
+      })
+    });
+    assert.equal(badEmbedRes.status, 400, 'javascript: URLs must be rejected in customEmbedUrl');
+
+    // Toggle HUD config
+    const cfgRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'mobileSetConfig', payload: { showHud: false, standbyPool: true } })
+    });
+    assert.equal(cfgRes.status, 200);
+    assert.equal((await cfgRes.json()).result.showHud, false);
+
+    // OBS Browser Source overlay /graphics/mobile-pov.html serves with frame-src https: http:
+    const povOverlayRes = await fetch(`${baseUrl}/graphics/mobile-pov.html?key=${mobileKey}`);
+    assert.equal(povOverlayRes.status, 200);
+    assert.ok(povOverlayRes.headers.get('content-security-policy')?.includes('frame-src \'self\' https: http:'));
+
+    console.log('PASS: Security baseline, RBAC, tenant isolation, backup/export/import, P1 protocol, IglooCaster WHIP & Mobile POV all verified.');
   } finally {
     server.close();
     fs.rmSync(testDataDir, { recursive: true, force: true });

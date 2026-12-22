@@ -3,20 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Mobile POV Switcher — IglooHub</title>
-  <link rel="stylesheet" href="/css/igloo.css?v=6">
-  <link rel="stylesheet" href="shared.css?v=6">
-  <link rel="stylesheet" href="mobile-pov.css?v=6">
+  <title>Mobile POV Switcher (IglooCaster WHIP) — IglooHub</title>
+  <link rel="stylesheet" href="/css/igloo.css?v=8">
+  <link rel="stylesheet" href="shared.css?v=8">
+  <link rel="stylesheet" href="mobile-pov.css?v=8">
 </head>
 <body>
   <div class="app">
     <div class="topline">
       <div>
-        <div class="eyebrow">P1 MOBILE BROADCAST · 8 SLOTS</div>
+        <div class="eyebrow">IGLOOCASTER WHIP · CUSTOM WHEP · P1 NATIVE · 8 SLOTS</div>
         <h1>Mobile POV Switcher</h1>
-        <p>Monitor up to 8 Android feeds (USB / 5GHz LAN / WAN P2P), mix separate Game &amp; Mic Opus tracks, and cut live POVs in 0 ms.</p>
+        <p>Assign IglooCaster VDO.Ninja WHIP tokens (or custom MediaMTX/WebRTC embeds) across 8 player slots, control live OBS audio, and cut POVs in 0 ms.</p>
       </div>
-      <div class="status-indicator" id="signalStatus"><i></i>CONNECTING...</div>
+      <div class="top-controls">
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="copyObsOverlayBtn" title="Copy single 1920x1080 OBS Browser Source URL for all 8 Mobile POV slots">Copy OBS POV Overlay URL</button>
+        <div class="status-indicator" id="signalStatus"><i></i>CONNECTING...</div>
+      </div>
     </div>
 
     <section class="pov-summary" id="programBar">
@@ -25,9 +28,11 @@
         <span class="pov-program-label" id="programLabel">No active POV selected</span>
       </div>
       <div class="pov-metrics">
-        <span class="ig-badge" id="phonesBadge">0 / 8 Phones</span>
-        <span class="ig-badge" id="obsBadge">OBS Plugin: Waiting</span>
-        <span class="hotkey-hint">Hotkeys: 1–8 Cut · 0 Clear</span>
+        <span class="ig-badge" id="armedBadge">0 Armed WHIP</span>
+        <span class="ig-badge" id="obsBadge">OBS Overlay: Waiting</span>
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleHudBtn" title="Show or hide the Player IGN + Team Tag badge on the OBS Browser Source">HUD: ON</button>
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="togglePoolBtn" title="Warm Standby keeps armed WHIP slots connected in OBS for 0ms cuts">0ms Warm Pool: ON</button>
+        <span class="hotkey-hint">Hotkeys: 1–8 Cut · 0 Off</span>
         <button type="button" class="danger" id="clearPovBtn">Cut Off Air</button>
       </div>
     </section>
@@ -35,32 +40,111 @@
     <div class="pov-grid" id="povGrid"></div>
   </div>
 
-  <!-- Pairing Modal -->
+  <!-- IglooCaster & Slot Setup Modal -->
   <div class="ig-modal-backdrop" id="pairModal" hidden>
-    <div class="ig-modal" role="dialog" aria-modal="true" aria-labelledby="pairModalTitle">
-      <h3 id="pairModalTitle">Pair Phone Slot</h3>
-      <p id="pairModalSub">Use these credentials in the Android Sender app and the native OBS Mobile POV plugin. Uses P1 16-byte framing (H.265 + Dual Opus).</p>
-
-      <div class="pair-field-head">
-        <span>Android Sender Pairing URI</span>
-        <button type="button" class="ig-btn ig-btn-sm" id="copyAndroidUri">Copy</button>
+    <div class="ig-modal pov-modal" role="dialog" aria-modal="true" aria-labelledby="pairModalTitle">
+      <div class="pov-modal-head">
+        <div>
+          <h3 id="pairModalTitle">Configure POV Slot</h3>
+          <p id="pairModalSub">Connect IglooCaster (VDO.Ninja WHIP), a custom WebRTC/WHEP player URL, or the native P1 USB/LAN plugin.</p>
+        </div>
       </div>
-      <div class="pair-box" id="androidUriBox"></div>
 
-      <div class="pair-field-head">
-        <span>OBS Plugin Signaling WebSocket</span>
-        <button type="button" class="ig-btn ig-btn-sm" id="copyObsWs">Copy</button>
+      <label class="ig-field">Ingest Source Mode
+        <select id="modalIngestMode" class="ig-select">
+          <option value="whip">IglooCaster — VDO.Ninja WHIP (Sub-Second WebRTC)</option>
+          <option value="embed">Custom WebRTC / WHEP / MediaMTX Player URL</option>
+          <option value="p1">Native P1 Protocol (USB / 5GHz LAN OBS Plugin)</option>
+        </select>
+      </label>
+
+      <!-- Mode 1: IglooCaster VDO.Ninja WHIP -->
+      <div id="modalWhipSection" class="modal-section">
+        <div class="pair-field-head">
+          <span>1. IglooCaster WHIP Endpoint</span>
+          <button type="button" class="ig-btn ig-btn-sm" id="copyWhipEndpointBtn">Copy</button>
+        </div>
+        <input id="modalWhipEndpoint" class="ig-input mono-input" value="https://whip.vdo.ninja" placeholder="https://whip.vdo.ninja">
+
+        <div class="pair-field-head mt-sm">
+          <span>2. IglooCaster Stream Token (Bearer Token)</span>
+          <div class="inline-btns">
+            <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="genModalTokenBtn">Generate Random</button>
+            <button type="button" class="ig-btn ig-btn-sm" id="copyWhipTokenBtn">Copy Token</button>
+          </div>
+        </div>
+        <input id="modalWhipToken" class="ig-input mono-input" placeholder="e.g. igloo_pov1_x8k2m9p4" maxlength="64">
+
+        <div class="modal-grid-2 mt-sm">
+          <label class="ig-field">Playback Buffer
+            <select id="modalVdoBuffer" class="ig-select">
+              <option value="0">0 ms (Sub-Second Esports)</option>
+              <option value="500">500 ms (Balanced)</option>
+              <option value="1000">1000 ms (Smooth WAN)</option>
+              <option value="off">Default (VDO Auto)</option>
+            </select>
+          </label>
+          <label class="ig-field">Custom VDO.Ninja Flags
+            <input id="modalVdoCustom" class="ig-input mono-input" placeholder="e.g. bitrate=10000" maxlength="200">
+          </label>
+        </div>
+
+        <div class="check-row mt-sm">
+          <label><input type="checkbox" id="modalVdoStereo" checked> Stereo Game Audio (<code>&amp;stereo=1</code>)</label>
+          <label><input type="checkbox" id="modalVdoMeshcast"> Meshcast Relay (<code>&amp;meshcast</code>)</label>
+          <label><input type="checkbox" id="modalArmed" checked> Armed in OBS 0ms Switcher</label>
+        </div>
+
+        <div class="pair-field-head mt-sm">
+          <span>Direct VDO.Ninja Receiver URL (Auto-embedded by IglooHub OBS Overlay)</span>
+          <button type="button" class="ig-btn ig-btn-sm" id="copyDirectVdoBtn">Copy VDO URL</button>
+        </div>
+        <div class="pair-box" id="directVdoUrlBox">—</div>
       </div>
-      <div class="pair-box" id="obsWsBox"></div>
+
+      <!-- Mode 2: Custom Embed URL -->
+      <div id="modalEmbedSection" class="modal-section" hidden>
+        <label class="ig-field">Custom WebRTC / WHEP / MediaMTX Embed URL
+          <input id="modalCustomEmbedUrl" class="ig-input mono-input" placeholder="https://media.example.com/player1 or http://192.168.1.2:8889/pov1">
+        </label>
+        <div class="check-row mt-sm">
+          <label><input type="checkbox" id="modalEmbedArmed" checked> Armed in OBS 0ms Switcher</label>
+        </div>
+      </div>
+
+      <!-- Mode 3: Native P1 OBS Plugin -->
+      <div id="modalP1Section" class="modal-section" hidden>
+        <div class="pair-field-head">
+          <span>Android P1 Sender Pairing URI</span>
+          <button type="button" class="ig-btn ig-btn-sm" id="copyAndroidUri">Copy</button>
+        </div>
+        <div class="pair-box" id="androidUriBox"></div>
+
+        <div class="pair-field-head">
+          <span>OBS Native Plugin Signaling WebSocket</span>
+          <button type="button" class="ig-btn ig-btn-sm" id="copyObsWs">Copy</button>
+        </div>
+        <div class="pair-box" id="obsWsBox"></div>
+      </div>
+
+      <div class="pair-field-head mt-sm">
+        <span>Pinned Single-Slot OBS Browser Source URL (Optional isolated layer)</span>
+        <button type="button" class="ig-btn ig-btn-sm" id="copyPinnedSlotBtn">Copy Slot URL</button>
+      </div>
+      <div class="pair-box" id="pinnedSlotUrlBox"></div>
 
       <div class="ig-modal-actions">
-        <button type="button" class="ig-btn ig-btn-primary" id="closePairModal">Done</button>
+        <button type="button" class="ig-btn ig-btn-danger ig-btn-sm" id="resetSlotBtn">Clear Slot</button>
+        <div class="inline-btns">
+          <button type="button" class="ig-btn ig-btn-ghost" id="closePairModal">Cancel</button>
+          <button type="button" class="ig-btn ig-btn-primary" id="saveSlotModalBtn">Save Slot</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <script src="/js/igloo-ui.js?v=6"></script>
-  <script src="/js/broadcast-client.js?v=6"></script>
-  <script src="mobile-pov.js?v=6"></script>
+  <script src="/js/igloo-ui.js?v=8"></script>
+  <script src="/js/broadcast-client.js?v=8"></script>
+  <script src="mobile-pov.js?v=8"></script>
 </body>
 </html>

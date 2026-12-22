@@ -1,0 +1,107 @@
+/* IglooHub 1920x1080 OBS Browser Source — Mobile POV Switcher (Ultra-Low RAM, No Blur / No permanent will-change) */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.pov-stage {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  background: transparent;
+  transform: none;
+}
+
+.iframe-pool {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+}
+
+.pov-frame {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+  border: 0;
+  background: transparent;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.pov-frame.is-onair {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Crisp Solid Esports POV Badge (zero backdrop-filter blur for minimum OBS CEF GPU/RAM overhead) */
+.pov-hud {
+  position: absolute;
+  left: 36px;
+  bottom: 36px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px 10px 12px;
+  border-radius: 10px;
+  background: #0b111d;
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  border-left: 4px solid #00e5ff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  color: #f1f5f9;
+  pointer-events: none;
+}
+
+.pov-hud[hidden] {
+  display: none !important;
+}
+
+.pov-hud-slot {
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: rgba(0, 229, 255, 0.16);
+  color: #00e5ff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pov-hud-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.pov-hud-team {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  color: #00e5ff;
+  text-transform: uppercase;
+}
+
+.pov-hud-player {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #ffffff;
+}

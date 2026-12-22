@@ -31,7 +31,8 @@ const ROLE_ALLOWED_RPCS = {
     'scoreboardSwapSides', 'scoreboardAdjustScore', 'scoreboardSaveDraft',
     'scoreboardStage', 'scoreboardPreviewAction', 'scoreboardTakeLive', 'scoreboardUpdateLive', 'scoreboardHideLive',
     'scoreboardLoadLayout', 'scoreboardGetLayout', 'scoreboardGetTemplate',
-    'mobileGetState', 'mobileUpdateSlot', 'mobileSetActivePov', 'mobileSetAudio', 'mobileRequestKeyframe', 'mobileClearSlot'
+    'mobileGetState', 'mobileUpdateSlot', 'mobileGenerateToken', 'mobileSetConfig',
+    'mobileSetActivePov', 'mobileSetAudio', 'mobileRequestKeyframe', 'mobileClearSlot'
   ]),
   data_manager: new Set([
     'listCustomFonts', 'listGameProfiles', 'setActiveGame', 'saveGameProfile',
