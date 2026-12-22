@@ -127,12 +127,15 @@ std::string SrtReceiver::build_srt_url(const SrtReceiverConfig& cfg) const {
     const int port = std::clamp(cfg.port, 1024, 65535);
     const int latency_us = std::clamp(cfg.latency_ms, 10, 2000) * 1000;
 
+    // Use only standard FFmpeg libsrt URL options (extra/conflicting params cause EINVAL)
     std::string url = "srt://" + host + ":" + std::to_string(port) +
                       "?mode=" + (cfg.mode == SrtMode::Listener ? "listener" : "caller") +
                       "&latency=" + std::to_string(latency_us) +
-                      "&rcvlatency=" + std::to_string(latency_us) +
-                      "&tlpktdrop=1&nakreport=1&rcvbuf=2097152&fc=8192";
+                      "&tlpktdrop=1";
 
+    if (cfg.mode == SrtMode::Listener) {
+        url += "&listen_timeout=5000000";
+    }
     if (!cfg.stream_id.empty()) {
         url += "&streamid=" + cfg.stream_id;
     }
@@ -188,7 +191,6 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
     av_dict_set(&opts, "analyzeduration", "150000", 0);
     av_dict_set(&opts, "max_delay", "0", 0);
     av_dict_set(&opts, "reorder_queue_size", "0", 0);
-    av_dict_set(&opts, "timeout", "5000000", 0); // 5s poll so interrupt_cb stays responsive
 
     const AVInputFormat* mpegts_fmt = av_find_input_format("mpegts");
     int ret = avformat_open_input(&fmt_ctx, url.c_str(), mpegts_fmt, &opts);
@@ -198,7 +200,7 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
         if (running_.load(std::memory_order_relaxed) && !restart_requested_.load(std::memory_order_relaxed)) {
             char errbuf[128] = {};
             av_strerror(ret, errbuf, sizeof(errbuf));
-            blog(LOG_DEBUG, "[igloohub-srt] Listener/open ended (%s), re-listening...", errbuf);
+            blog(LOG_WARNING, "[igloohub-srt] Listener/open returned (%d: %s), re-listening...", ret, errbuf);
         }
         avformat_free_context(fmt_ctx);
         return false;
