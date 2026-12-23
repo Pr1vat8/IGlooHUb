@@ -27,6 +27,7 @@ struct SrtReceiverConfig {
     bool hw_decode = true;
     bool enable_audio = true;
     bool hold_last_frame = false;
+    bool drop_corrupt_frames = true;
 };
 
 class SrtReceiver {

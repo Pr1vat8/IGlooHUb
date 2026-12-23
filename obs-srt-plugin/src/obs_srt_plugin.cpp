@@ -25,6 +25,7 @@ constexpr const char* PROP_PASSPHRASE = "srt_passphrase";
 constexpr const char* PROP_HW_DECODE = "srt_hw_decode";
 constexpr const char* PROP_ENABLE_AUDIO = "srt_enable_audio";
 constexpr const char* PROP_HOLD_LAST = "srt_hold_last_frame";
+constexpr const char* PROP_DROP_CORRUPT = "srt_drop_corrupt";
 constexpr const char* PROP_RESTART = "srt_restart_btn";
 
 struct SrtSourceContext {
@@ -98,6 +99,7 @@ igloo_srt::SrtReceiverConfig read_config(obs_data_t* settings) {
     cfg.hw_decode = obs_data_get_bool(settings, PROP_HW_DECODE);
     cfg.enable_audio = obs_data_get_bool(settings, PROP_ENABLE_AUDIO);
     cfg.hold_last_frame = obs_data_get_bool(settings, PROP_HOLD_LAST);
+    cfg.drop_corrupt_frames = obs_data_get_bool(settings, PROP_DROP_CORRUPT);
     return cfg;
 }
 
@@ -116,6 +118,7 @@ void srt_source_defaults(obs_data_t* settings) {
     obs_data_set_default_bool(settings, PROP_HW_DECODE, true);
     obs_data_set_default_bool(settings, PROP_ENABLE_AUDIO, true);
     obs_data_set_default_bool(settings, PROP_HOLD_LAST, false);
+    obs_data_set_default_bool(settings, PROP_DROP_CORRUPT, true);
 }
 
 bool on_restart_clicked(obs_properties_t*, obs_property_t*, void* data) {
@@ -159,6 +162,7 @@ obs_properties_t* srt_source_properties(void* data) {
     obs_properties_add_bool(props, PROP_HW_DECODE, "Hardware Decoding (D3D11VA)");
     obs_properties_add_bool(props, PROP_ENABLE_AUDIO, "Receive Audio (Uncheck for Video-Only Ultra-Low Latency)");
     obs_properties_add_bool(props, PROP_HOLD_LAST, "Hold Last Frame on Disconnect");
+    obs_properties_add_bool(props, PROP_DROP_CORRUPT, "Suppress Corrupt Frames (Zero Smearing / Wait for Keyframe)");
     obs_properties_add_button(props, PROP_RESTART, "Reconnect / Reset Listener", on_restart_clicked);
 
     return props;

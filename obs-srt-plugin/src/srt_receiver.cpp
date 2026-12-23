@@ -242,15 +242,17 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
 
     fmt_ctx->interrupt_callback.callback = &SrtReceiver::interrupt_cb;
     fmt_ctx->interrupt_callback.opaque = this;
-    fmt_ctx->flags |= AVFMT_FLAG_NOBUFFER | AVFMT_FLAG_FLUSH_PACKETS | AVFMT_FLAG_DISCARD_CORRUPT;
+    fmt_ctx->flags |= AVFMT_FLAG_NOBUFFER | AVFMT_FLAG_FLUSH_PACKETS;
 
     AVDictionary* opts = nullptr;
-    av_dict_set(&opts, "fflags", "nobuffer+discardcorrupt", 0);
+    av_dict_set(&opts, "fflags", "nobuffer", 0);
     av_dict_set(&opts, "flags", "low_delay", 0);
     av_dict_set(&opts, "probesize", "131072", 0);
     av_dict_set(&opts, "analyzeduration", "350000", 0);
     av_dict_set(&opts, "max_delay", "0", 0);
     av_dict_set(&opts, "reorder_queue_size", "0", 0);
+    av_dict_set(&opts, "rcvbuf", "8388608", 0);
+    av_dict_set(&opts, "oheadbw", "50", 0);
 
     const AVInputFormat* mpegts_fmt = av_find_input_format("mpegts");
     int ret = avformat_open_input(&fmt_ctx, url.c_str(), mpegts_fmt, &opts);
@@ -298,7 +300,7 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
             if (vdec && avcodec_parameters_to_context(vdec, vs->codecpar) >= 0) {
                 // Critical low-latency decoder flags: NEVER use FF_THREAD_FRAME (adds 2-4 frames latency!)
                 vdec->flags |= AV_CODEC_FLAG_LOW_DELAY;
-                vdec->flags2 |= AV_CODEC_FLAG2_FAST;
+                vdec->err_recognition = AV_EF_CAREFUL;
                 vdec->thread_count = 1;
                 vdec->thread_type = FF_THREAD_SLICE;
 
@@ -360,9 +362,13 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
 
     bool had_frames = false;
     bool audio_active_logged = false;
+    bool wait_for_keyframe = cfg.drop_corrupt_frames;
     int audio_err_logs = 0;
+    int corrupt_logs = 0;
     uint64_t video_frames = 0;
     uint64_t audio_frames = 0;
+    uint64_t corrupt_gops = 0;
+    uint64_t skipped_corrupt_frames = 0;
 
     if (vdec || adec) {
         connected_.store(true, std::memory_order_relaxed);
@@ -395,8 +401,59 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
         }
 
         if (pkt->stream_index == video_stream_idx && vdec) {
-            if (avcodec_send_packet(vdec, pkt) == 0) {
+            const bool is_corrupt_pkt = (pkt->flags & AV_PKT_FLAG_CORRUPT) != 0;
+            const bool is_key_pkt = (pkt->flags & AV_PKT_FLAG_KEY) != 0;
+
+            if (cfg.drop_corrupt_frames) {
+                if (is_corrupt_pkt) {
+                    if (!wait_for_keyframe) {
+                        wait_for_keyframe = true;
+                        avcodec_flush_buffers(vdec);
+                        ++corrupt_gops;
+                        if (corrupt_logs < 10) {
+                            blog(LOG_INFO,
+                                 "[igloohub-srt] Corrupt video packet — holding last clean frame until next keyframe");
+                            ++corrupt_logs;
+                        }
+                    }
+                    av_packet_unref(pkt);
+                    continue;
+                }
+                if (wait_for_keyframe) {
+                    if (!is_key_pkt) {
+                        ++skipped_corrupt_frames;
+                        av_packet_unref(pkt);
+                        continue;
+                    }
+                    wait_for_keyframe = false;
+                }
+            }
+
+            const int vsend_ret = avcodec_send_packet(vdec, pkt);
+            if (vsend_ret < 0 && vsend_ret != AVERROR(EAGAIN)) {
+                if (cfg.drop_corrupt_frames) {
+                    wait_for_keyframe = true;
+                    avcodec_flush_buffers(vdec);
+                    ++corrupt_gops;
+                }
+            } else {
                 while (avcodec_receive_frame(vdec, frame) == 0) {
+                    if (cfg.drop_corrupt_frames &&
+                        ((frame->flags & AV_FRAME_FLAG_CORRUPT) != 0 || frame->decode_error_flags != 0)) {
+                        ++skipped_corrupt_frames;
+                        wait_for_keyframe = true;
+                        avcodec_flush_buffers(vdec);
+                        ++corrupt_gops;
+                        if (corrupt_logs < 10) {
+                            blog(LOG_INFO,
+                                 "[igloohub-srt] Corrupt decoded frame (flags=%d, err=%d) — waiting for clean keyframe",
+                                 frame->flags, frame->decode_error_flags);
+                            ++corrupt_logs;
+                        }
+                        av_frame_unref(frame);
+                        break;
+                    }
+
                     AVFrame* out = frame;
                     if (hw_pix_fmt != AV_PIX_FMT_NONE && frame->format == hw_pix_fmt) {
                         av_frame_unref(sw_frame);
@@ -595,9 +652,12 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
     }
 
     if (had_frames) {
-        blog(LOG_INFO, "[igloohub-srt] Session ended after %llu video frames, %llu audio frames",
+        blog(LOG_INFO,
+             "[igloohub-srt] Session ended after %llu video frames, %llu audio frames (corrupt_gops=%llu, skipped=%llu)",
              static_cast<unsigned long long>(video_frames),
-             static_cast<unsigned long long>(audio_frames));
+             static_cast<unsigned long long>(audio_frames),
+             static_cast<unsigned long long>(corrupt_gops),
+             static_cast<unsigned long long>(skipped_corrupt_frames));
     }
 
     av_packet_free(&pkt);
