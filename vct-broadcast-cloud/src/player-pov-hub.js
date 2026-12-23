@@ -112,6 +112,7 @@ export function buildPlayerViewUrl(slot, roomName, roomPassword = '') {
   const params = [
     `view=${encodeURIComponent(streamId)}`,
     `room=${encodeURIComponent(room)}`,
+    'solo',
     'cleanoutput',
     'autostart'
   ];

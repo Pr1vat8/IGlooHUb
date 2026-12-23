@@ -127,7 +127,7 @@
     const id = String(streamId || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '');
     const room = String(roomName || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
     if (!id || !room) return '';
-    const parts = [`view=${encodeURIComponent(id)}`, `room=${encodeURIComponent(room)}`, 'cleanoutput', 'autostart'];
+    const parts = [`view=${encodeURIComponent(id)}`, `room=${encodeURIComponent(room)}`, 'solo', 'cleanoutput', 'autostart'];
     const pw = String(password || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
     if (pw) parts.push(`password=${encodeURIComponent(pw)}`);
     if (stereo && mode !== 'webcam') parts.push('stereo=1');

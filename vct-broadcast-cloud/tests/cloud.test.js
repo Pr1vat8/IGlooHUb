@@ -412,6 +412,7 @@ async function runTests() {
       assert.ok(s.resolvedPushUrl.includes('noaudio'), `Slot ${s.slot} default push URL must include noaudio`);
       assert.ok(!s.resolvedPushUrl.includes('screenshare'), `Slot ${s.slot} default push URL must not be screenshare`);
       assert.ok(s.resolvedViewUrl.includes(`view=${s.streamId}`), `Slot ${s.slot} view URL must include streamId`);
+      assert.ok(s.resolvedViewUrl.includes('&solo'), `Slot ${s.slot} view URL must include &solo for receiver-only mode`);
       assert.ok(s.resolvedViewUrl.includes('cleanoutput'), `Slot ${s.slot} view URL must include cleanoutput`);
     }
 
