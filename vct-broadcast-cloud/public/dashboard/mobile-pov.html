@@ -85,28 +85,40 @@
 
       <label class="ig-field">Ingest Source Mode
         <select id="modalIngestMode" class="ig-select">
-          <option value="whip">IglooCaster — VDO.Ninja WHIP (Sub-Second WebRTC)</option>
+          <option value="whip">IglooCaster — VDO.Ninja WHIP (1-to-1 Direct)</option>
+          <option value="vdo_multi">Multi-Viewer — VDO.Ninja + Meshcast (All Crew + OBS Simultaneously)</option>
           <option value="embed">Custom WebRTC / WHEP / Meshcast / MediaMTX Player URL</option>
           <option value="p1">Native P1 Protocol (USB / 5GHz LAN OBS Plugin)</option>
         </select>
       </label>
 
-      <!-- Mode 1: IglooCaster VDO.Ninja WHIP -->
+      <!-- Mode 1: IglooCaster VDO.Ninja WHIP / Mode 2: Multi-Viewer VDO.Ninja + Meshcast -->
       <div id="modalWhipSection" class="modal-section">
-        <div class="pair-field-head">
-          <span>1. IglooCaster WHIP Endpoint</span>
-          <button type="button" class="ig-btn ig-btn-sm" id="copyWhipEndpointBtn">Copy</button>
+        <div id="modalWhipEndpointWrap">
+          <div class="pair-field-head">
+            <span>1. IglooCaster WHIP Endpoint</span>
+            <button type="button" class="ig-btn ig-btn-sm" id="copyWhipEndpointBtn">Copy</button>
+          </div>
+          <input id="modalWhipEndpoint" class="ig-input mono-input" value="https://whip.vdo.ninja" placeholder="https://whip.vdo.ninja">
+          <p class="ig-muted mt-sm" style="font-size:11.5px;">Direct <code>whip.vdo.ninja</code> supports 1 viewer at a time. To let multiple accounts + OBS watch simultaneously, choose <strong>Multi-Viewer (VDO.Ninja + Meshcast)</strong> or <strong>Custom WHEP / Meshcast</strong>.</p>
         </div>
-        <input id="modalWhipEndpoint" class="ig-input mono-input" value="https://whip.vdo.ninja" placeholder="https://whip.vdo.ninja">
 
         <div class="pair-field-head mt-sm">
-          <span>2. IglooCaster Stream Token (Bearer Token)</span>
+          <span id="modalTokenLabel">2. IglooCaster Stream Token (Bearer Token)</span>
           <div class="inline-btns">
             <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="genModalTokenBtn">Generate Random</button>
             <button type="button" class="ig-btn ig-btn-sm" id="copyWhipTokenBtn">Copy Token</button>
           </div>
         </div>
         <input id="modalWhipToken" class="ig-input mono-input" placeholder="e.g. igloo_pov1_x8k2m9p4" maxlength="64">
+
+        <div id="modalPushLinkWrap" hidden>
+          <div class="pair-field-head mt-sm">
+            <span>Sender Push Link (Open on phone/device browser to share screen)</span>
+            <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="copyModalPushBtn">Copy Sender Link</button>
+          </div>
+          <div class="pair-box" id="modalPushUrlBox">—</div>
+        </div>
 
         <div class="modal-grid-2 mt-sm">
           <label class="ig-field">Playback Buffer
@@ -140,7 +152,7 @@
         <label class="ig-field">Custom WebRTC / WHEP / Meshcast / MediaMTX Embed URL
           <input id="modalCustomEmbedUrl" class="ig-input mono-input" placeholder="https://app.meshcast.io/watch/... or https://media.example.com/pov1">
         </label>
-        <p class="ig-muted mt-sm" style="font-size:11.5px;">Tip: Meshcast.io Watch/WHEP URLs support unlimited simultaneous crew viewers + OBS without dropping.</p>
+        <p class="ig-muted mt-sm" style="font-size:11.5px;">Tip: Both Meshcast.io Watch URLs (<code>https://app.meshcast.io/watch/...</code>) and raw WHEP URLs (<code>https://.../whep/...</code>) work out of the box for unlimited simultaneous crew viewers + OBS.</p>
         <div class="check-row mt-sm">
           <label><input type="checkbox" id="modalEmbedArmed" checked> Armed in OBS 0ms Switcher</label>
         </div>
@@ -179,6 +191,6 @@
 
   <script src="/js/igloo-ui.js?v=8"></script>
   <script src="/js/broadcast-client.js?v=8"></script>
-  <script src="mobile-pov.js?v=12"></script>
+  <script src="mobile-pov.js?v=13"></script>
 </body>
 </html>

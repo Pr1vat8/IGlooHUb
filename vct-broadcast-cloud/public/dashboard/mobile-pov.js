@@ -36,6 +36,10 @@
   const modalWhipSection = document.getElementById('modalWhipSection');
   const modalEmbedSection = document.getElementById('modalEmbedSection');
   const modalP1Section = document.getElementById('modalP1Section');
+  const modalWhipEndpointWrap = document.getElementById('modalWhipEndpointWrap');
+  const modalTokenLabel = document.getElementById('modalTokenLabel');
+  const modalPushLinkWrap = document.getElementById('modalPushLinkWrap');
+  const modalPushUrlBox = document.getElementById('modalPushUrlBox');
   const modalWhipEndpoint = document.getElementById('modalWhipEndpoint');
   const modalWhipToken = document.getElementById('modalWhipToken');
   const modalVdoBuffer = document.getElementById('modalVdoBuffer');
@@ -104,9 +108,28 @@
     return `${location.origin}/graphics/mobile-pov.html${qs ? `?${qs}` : ''}`;
   }
 
-  function buildVdoUrlPreview(token, stereo, buffer, meshcast, customQuery) {
+  function buildVdoPushUrlPreview(token, label) {
     const cleanToken = String(token || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '');
     if (!cleanToken) return '';
+    const parts = [`push=${encodeURIComponent(cleanToken)}`, 'room=igloo_mobile'];
+    const cleanLabel = String(label || '').trim().slice(0, 32);
+    if (cleanLabel) parts.push(`label=${encodeURIComponent(cleanLabel)}`);
+    parts.push('screenshare', 'quality=0', 'stereo=1', 'meshcast');
+    return `https://vdo.ninja/?${parts.join('&')}`;
+  }
+
+  function buildVdoUrlPreview(mode, token, stereo, buffer, meshcast, customQuery) {
+    const cleanToken = String(token || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '');
+    if (!cleanToken) return '';
+    if (mode === 'vdo_multi') {
+      const parts = [`view=${encodeURIComponent(cleanToken)}`, 'room=igloo_mobile', 'solo', 'cleanoutput', 'autostart'];
+      if (stereo) parts.push('stereo=1');
+      if (buffer && buffer !== 'off') parts.push(`buffer=${buffer}`);
+      parts.push('meshcast');
+      const extra = String(customQuery || '').trim().replace(/^[?&]+/, '');
+      if (extra) parts.push(extra);
+      return `https://vdo.ninja/?${parts.join('&')}`;
+    }
     const parts = [`whipview=${encodeURIComponent(cleanToken)}`, 'cleanoutput', 'autostart'];
     if (stereo) parts.push('stereo=1');
     if (buffer && buffer !== 'off') parts.push(`buffer=${buffer}`);
@@ -123,6 +146,16 @@
 
   function slotBadgeInfo(slot) {
     const mode = slot.ingestMode || 'whip';
+    if (mode === 'vdo_multi') {
+      if (slot.whipToken) {
+        return {
+          text: slot.armed !== false ? 'MULTI · ARMED' : 'MULTI · IDLE',
+          cls: slot.armed !== false ? 'embed' : 'offline',
+          ready: slot.armed !== false
+        };
+      }
+      return { text: 'MULTI · NO ID', cls: 'offline', ready: false };
+    }
     if (mode === 'whip') {
       if (slot.whipToken) {
         return {
@@ -274,21 +307,34 @@
 
   function syncModalSections() {
     const mode = modalIngestMode.value;
-    modalWhipSection.hidden = mode !== 'whip';
+    const isVdoSection = mode === 'whip' || mode === 'vdo_multi';
+    modalWhipSection.hidden = !isVdoSection;
+    modalWhipEndpointWrap.hidden = mode === 'vdo_multi';
+    modalPushLinkWrap.hidden = mode !== 'vdo_multi';
+    modalTokenLabel.textContent = mode === 'vdo_multi'
+      ? 'VDO.Ninja Stream ID'
+      : '2. IglooCaster Stream Token (Bearer Token)';
     modalEmbedSection.hidden = mode !== 'embed';
     modalP1Section.hidden = mode !== 'p1';
     refreshModalUrlPreview();
   }
 
   function refreshModalUrlPreview() {
+    const mode = modalIngestMode.value;
+    const slot = editingSlotNum ? state?.slots?.find(s => s.slot === editingSlotNum) : null;
+    if (mode === 'vdo_multi') {
+      const pushUrl = buildVdoPushUrlPreview(modalWhipToken.value, slot?.playerName || slot?.label || '');
+      modalPushUrlBox.textContent = pushUrl || 'Enter or generate a Stream ID above to create the Sender Push Link.';
+    }
     const url = buildVdoUrlPreview(
+      mode,
       modalWhipToken.value,
       modalVdoStereo.checked,
       modalVdoBuffer.value,
       modalVdoMeshcast.checked,
       modalVdoCustom.value
     );
-    directVdoUrlBox.textContent = url || 'Enter or generate a Stream Token above to create the VDO.Ninja WHIP receiver URL.';
+    directVdoUrlBox.textContent = url || 'Enter or generate a Stream Token / ID above to create the VDO.Ninja receiver URL.';
   }
 
   function openSetupModal(slot) {
@@ -321,7 +367,7 @@
   }
 
   function isDirectWhipSlot(slot) {
-    return (slot?.ingestMode || 'whip') === 'whip' && !slot?.vdoMeshcast;
+    return (slot?.ingestMode || 'whip') === 'whip';
   }
 
   function hasVideoLease() {
@@ -587,7 +633,12 @@
     copyTokBtn.textContent = 'Copy Token';
     copyTokBtn.addEventListener('click', () => {
       const slot = state?.slots?.find(s => s.slot === slotNum);
-      if (slot?.whipToken) window.iglooUI.copy(slot.whipToken, copyTokBtn);
+      if (!slot) return;
+      if ((slot.ingestMode || 'whip') === 'vdo_multi') {
+        if (slot.resolvedPushUrl) window.iglooUI.copy(slot.resolvedPushUrl, copyTokBtn);
+      } else if (slot.whipToken) {
+        window.iglooUI.copy(slot.whipToken, copyTokBtn);
+      }
     });
     const copyUrlBtn = document.createElement('button');
     copyUrlBtn.type = 'button';
@@ -763,21 +814,26 @@
       }
 
       // Middle strip (token / embed vs P1 telemetry)
-      if (mode === 'whip' || mode === 'embed') {
+      if (mode === 'whip' || mode === 'vdo_multi' || mode === 'embed') {
         r.casterStrip.hidden = false;
         r.p1Telemetry.hidden = true;
-        r.tokLbl.textContent = mode === 'whip' ? 'IglooCaster Token' : 'Embed Stream';
-        const hasVal = mode === 'whip' ? Boolean(slot.whipToken) : Boolean(url);
+        r.tokLbl.textContent = mode === 'vdo_multi'
+          ? 'Multi-Viewer Stream ID'
+          : (mode === 'whip' ? 'IglooCaster Token' : 'Embed / WHEP Stream');
+        const hasVal = mode === 'embed' ? Boolean(url) : Boolean(slot.whipToken);
         r.tokVal.className = 'caster-token-val' + (hasVal ? '' : ' is-empty');
-        r.tokVal.textContent = mode === 'whip'
-          ? (slot.whipToken || 'No token — click Generate')
-          : (url || 'No embed URL set');
+        r.tokVal.textContent = mode === 'embed'
+          ? (url || 'No embed URL set')
+          : (slot.whipToken || (mode === 'vdo_multi' ? 'No ID — click Generate' : 'No token — click Generate'));
 
-        r.genBtn.hidden = mode !== 'whip';
-        r.genBtn.textContent = slot.whipToken ? 'New Token' : 'Generate Token';
-        r.copyTokBtn.hidden = !(mode === 'whip' && slot.whipToken);
+        r.genBtn.hidden = mode === 'embed';
+        r.genBtn.textContent = slot.whipToken
+          ? (mode === 'vdo_multi' ? 'New ID' : 'New Token')
+          : (mode === 'vdo_multi' ? 'Generate ID' : 'Generate Token');
+        r.copyTokBtn.hidden = mode === 'embed' || !slot.whipToken;
+        r.copyTokBtn.textContent = mode === 'vdo_multi' ? 'Copy Sender Link' : 'Copy Token';
         r.copyUrlBtn.hidden = !url;
-        r.copyUrlBtn.textContent = mode === 'whip' ? 'VDO URL' : 'Copy URL';
+        r.copyUrlBtn.textContent = mode === 'whip' ? 'VDO URL' : (mode === 'vdo_multi' ? 'View URL' : 'Copy URL');
         r.toggleFeedBtn.hidden = !url;
         r.toggleFeedBtn.textContent = isPaused ? 'Show Feed' : 'Hide Feed';
         r.reloadFeedBtn.hidden = !url;
@@ -1017,8 +1073,17 @@
     }
     window.iglooUI.copy(modalWhipToken.value.trim(), e.currentTarget);
   });
+  document.getElementById('copyModalPushBtn').addEventListener('click', (e) => {
+    const txt = modalPushUrlBox.textContent.trim();
+    if (!txt.startsWith('http')) {
+      window.iglooUI.toast('Generate a Stream ID first.', 'error');
+      return;
+    }
+    window.iglooUI.copy(txt, e.currentTarget);
+  });
   document.getElementById('copyDirectVdoBtn').addEventListener('click', (e) => {
     const url = buildVdoUrlPreview(
+      modalIngestMode.value,
       modalWhipToken.value,
       modalVdoStereo.checked,
       modalVdoBuffer.value,
@@ -1026,7 +1091,7 @@
       modalVdoCustom.value
     );
     if (!url) {
-      window.iglooUI.toast('Generate a Stream Token first.', 'error');
+      window.iglooUI.toast('Generate a Stream Token / ID first.', 'error');
       return;
     }
     window.iglooUI.copy(url, e.currentTarget);

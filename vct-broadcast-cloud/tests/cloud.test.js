@@ -382,6 +382,39 @@ async function runTests() {
     });
     assert.equal(badEmbedRes.status, 400, 'javascript: URLs must be rejected in customEmbedUrl');
 
+    // Multi-Viewer VDO.Ninja + Meshcast mode generates both push & solo view URLs
+    const multiRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({
+        name: 'mobileUpdateSlot',
+        payload: { slot: 4, ingestMode: 'vdo_multi', whipToken: 'igloo_multi_test' }
+      })
+    });
+    assert.equal(multiRes.status, 200);
+    const multiSlot = (await multiRes.json()).result.slot;
+    assert.ok(multiSlot.resolvedPushUrl.includes('push=igloo_multi_test'), 'vdo_multi push URL must include push token');
+    assert.ok(multiSlot.resolvedPushUrl.includes('room=igloo_mobile'), 'vdo_multi push URL must include room=igloo_mobile');
+    assert.ok(multiSlot.resolvedPushUrl.includes('meshcast'), 'vdo_multi push URL must include meshcast');
+    assert.ok(multiSlot.resolvedEmbedUrl.includes('view=igloo_multi_test'), 'vdo_multi view URL must include view token');
+    assert.ok(multiSlot.resolvedEmbedUrl.includes('&solo'), 'vdo_multi view URL must include &solo');
+    assert.ok(multiSlot.resolvedEmbedUrl.includes('meshcast'), 'vdo_multi view URL must include meshcast');
+
+    // Raw WHEP URL in embed mode wraps inside /graphics/whep.html
+    const whepRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({
+        name: 'mobileUpdateSlot',
+        payload: { slot: 5, ingestMode: 'embed', customEmbedUrl: 'https://sfo.meshcast.io/whep/demo123' }
+      })
+    });
+    assert.equal(whepRes.status, 200);
+    const whepSlot = (await whepRes.json()).result.slot;
+    assert.ok(whepSlot.resolvedEmbedUrl.startsWith('/graphics/whep.html?url='), 'Raw WHEP URL must wrap in /graphics/whep.html');
+    const whepPageRes = await fetch(`${baseUrl}/graphics/whep.html`);
+    assert.equal(whepPageRes.status, 200, '/graphics/whep.html must serve 200');
+
     // Toggle HUD config
     const cfgRes = await fetch(`${baseUrl}/api/rpc`, {
       method: 'POST',

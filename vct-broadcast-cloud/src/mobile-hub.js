@@ -2,7 +2,7 @@ export const MOBILE_SLOT_COUNT = 8;
 
 const VALID_TRANSPORTS = new Set(['offline', 'usb', 'lan', 'wan', 'whip', 'rtmp', 'srt']);
 const VALID_CODECS = new Set(['h265', 'h264', 'av1', 'vp8', 'vp9']);
-const VALID_INGEST_MODES = new Set(['whip', 'embed', 'p1']);
+const VALID_INGEST_MODES = new Set(['whip', 'vdo_multi', 'embed', 'p1']);
 const VALID_BUFFERS = new Set(['off', '0', '500', '1000']);
 const TOKEN_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
@@ -46,9 +46,35 @@ function sanitizeCustomQuery(raw) {
     .slice(0, 200);
 }
 
+export function buildSlotPushUrl(slot) {
+  if (!slot || typeof slot !== 'object') return '';
+  if (slot.ingestMode !== 'vdo_multi') return '';
+  const token = sanitizeToken(slot.whipToken);
+  if (!token) return '';
+  const params = [`push=${encodeURIComponent(token)}`, 'room=igloo_mobile'];
+  const label = String(slot.playerName || slot.label || '').trim().slice(0, 32);
+  if (label) params.push(`label=${encodeURIComponent(label)}`);
+  params.push('screenshare', 'quality=0', 'stereo=1', 'meshcast');
+  return `https://vdo.ninja/?${params.join('&')}`;
+}
+
 export function buildSlotEmbedUrl(slot) {
   if (!slot || typeof slot !== 'object') return '';
   const mode = VALID_INGEST_MODES.has(slot.ingestMode) ? slot.ingestMode : 'whip';
+  if (mode === 'vdo_multi') {
+    const token = sanitizeToken(slot.whipToken);
+    if (!token) return '';
+    const params = [`view=${encodeURIComponent(token)}`, 'room=igloo_mobile', 'solo', 'cleanoutput', 'autostart'];
+    if (slot.vdoStereo !== false) params.push('stereo=1');
+    const buf = String(slot.vdoBuffer ?? '0');
+    if (buf !== 'off' && VALID_BUFFERS.has(buf)) {
+      params.push(`buffer=${buf}`);
+    }
+    params.push('meshcast');
+    const extra = sanitizeCustomQuery(slot.vdoCustomQuery);
+    if (extra) params.push(extra);
+    return `https://vdo.ninja/?${params.join('&')}`;
+  }
   if (mode === 'whip') {
     const token = sanitizeToken(slot.whipToken);
     if (!token) return '';
@@ -64,7 +90,15 @@ export function buildSlotEmbedUrl(slot) {
     return `https://vdo.ninja/?${params.join('&')}`;
   }
   if (mode === 'embed') {
-    return sanitizeHttpUrl(slot.customEmbedUrl);
+    const clean = sanitizeHttpUrl(slot.customEmbedUrl);
+    if (!clean) return '';
+    try {
+      const parsed = new URL(clean);
+      if (/\/whep(?:\/|$)/i.test(parsed.pathname)) {
+        return `/graphics/whep.html?url=${encodeURIComponent(clean)}`;
+      }
+    } catch (_) {}
+    return clean;
   }
   return '';
 }
@@ -185,9 +219,11 @@ export function createMobileHub({ loadState, saveState } = {}) {
   }
 
   function decorateSlot(s) {
+    const resolvedPushUrl = buildSlotPushUrl(s);
     const resolvedEmbedUrl = buildSlotEmbedUrl(s);
     return {
       ...s,
+      resolvedPushUrl,
       resolvedEmbedUrl
     };
   }
@@ -548,13 +584,19 @@ export function createMobileHub({ loadState, saveState } = {}) {
       }
       case 'mobileGenerateToken': {
         const s = getSlot(payload.slot);
-        s.ingestMode = 'whip';
+        s.ingestMode = s.ingestMode === 'vdo_multi' ? 'vdo_multi' : 'whip';
         s.whipToken = generateWhipToken(s.slot);
         s.armed = true;
         broadcastState();
         await persist();
         const decorated = decorateSlot(s);
-        return { slot: decorated, token: s.whipToken, resolvedEmbedUrl: decorated.resolvedEmbedUrl, state: snapshot() };
+        return {
+          slot: decorated,
+          token: s.whipToken,
+          resolvedPushUrl: decorated.resolvedPushUrl,
+          resolvedEmbedUrl: decorated.resolvedEmbedUrl,
+          state: snapshot()
+        };
       }
       case 'mobileSetConfig': {
         if (payload.showHud !== undefined) showHud = Boolean(payload.showHud);
