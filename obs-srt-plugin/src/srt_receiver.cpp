@@ -6,6 +6,10 @@
 
 #include <util/platform.h>
 
+#ifdef _WIN32
+#include <dxgi.h>
+#endif
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -21,6 +25,40 @@ extern "C" {
 namespace igloo_srt {
 
 namespace {
+
+bool is_amd_polaris_gpu() {
+#ifdef _WIN32
+    IDXGIFactory1* factory = nullptr;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) || !factory) {
+        return false;
+    }
+
+    bool is_polaris = false;
+    for (UINT i = 0;; ++i) {
+        IDXGIAdapter1* adapter = nullptr;
+        if (factory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND || !adapter) {
+            break;
+        }
+
+        DXGI_ADAPTER_DESC1 desc = {};
+        if (SUCCEEDED(adapter->GetDesc1(&desc)) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
+            const UINT id = desc.DeviceId;
+            if (desc.VendorId == 0x1002 &&
+                ((id >= 0x67C0 && id <= 0x67FF) || (id >= 0x6980 && id <= 0x699F) || id == 0x6FDF)) {
+                is_polaris = true;
+            }
+            adapter->Release();
+            break;
+        }
+        adapter->Release();
+    }
+
+    factory->Release();
+    return is_polaris;
+#else
+    return false;
+#endif
+}
 
 enum AVPixelFormat choose_hw_pix_fmt(AVCodecContext* ctx, const enum AVPixelFormat* pix_fmts) {
     auto* target = static_cast<AVPixelFormat*>(ctx->opaque);
@@ -313,9 +351,15 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
                 const char* hw_backend_name = nullptr;
 
 #ifdef IGLOO_SRT_USE_D3D11VA
-                if (backend != DecodeBackend::Software) {
-                    // Use D3D11VA for Auto (linear CopySubresourceRegion staging texture).
-                    // NEVER auto-select DXVA2: AMD Polaris DXVA2 LockRect() produces green tiled HEVC NV12!
+                bool skip_hw_for_polaris = false;
+                if (backend == DecodeBackend::Auto && is_hevc && is_amd_polaris_gpu()) {
+                    skip_hw_for_polaris = true;
+                    blog(LOG_INFO,
+                         "[igloohub-srt] AMD Polaris GPU (UVD 6.3) detected — using multi-threaded CPU decode for HEVC (bypassing Polaris DPB bug)");
+                }
+
+                if (backend != DecodeBackend::Software && !skip_hw_for_polaris) {
+                    // Use clean D3D11VA (NO extra_hw_frames=8 or IGNORE_LEVEL: those corrupt Polaris HEVC NV12 staging!).
                     AVHWDeviceType candidates[2] = {AV_HWDEVICE_TYPE_NONE, AV_HWDEVICE_TYPE_NONE};
                     switch (backend) {
                     case DecodeBackend::Dxva2:
@@ -347,16 +391,11 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
                             vdec->hw_device_ctx = av_buffer_ref(hw_device_ctx);
                             vdec->opaque = &hw_pix_fmt;
                             vdec->get_format = choose_hw_pix_fmt;
-                            // Prevent AMD Polaris DPB surface pool overwrite during av_hwframe_transfer_data()
-                            vdec->extra_hw_frames = 8;
-                            vdec->hwaccel_flags |=
-                                AV_HWACCEL_FLAG_IGNORE_LEVEL | AV_HWACCEL_FLAG_ALLOW_PROFILE_MISMATCH;
                             vdec->thread_count = 1;
+                            vdec->thread_type = FF_THREAD_SLICE;
                             hw_backend_name = (hw_type == AV_HWDEVICE_TYPE_DXVA2) ? "DXVA2" : "D3D11VA";
-                            blog(LOG_INFO,
-                                 "[igloohub-srt] Using %s hardware decode for %s "
-                                 "(extra_hw_frames=8, ignore_level=1, hevc_dpb_safe=%d)",
-                                 hw_backend_name, codec->name, is_hevc ? 1 : 0);
+                            blog(LOG_INFO, "[igloohub-srt] Using %s hardware decode for %s",
+                                 hw_backend_name, codec->name);
                             break;
                         }
                     }

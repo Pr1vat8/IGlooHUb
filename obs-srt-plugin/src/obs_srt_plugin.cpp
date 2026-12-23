@@ -128,7 +128,7 @@ void srt_source_defaults(obs_data_t* settings) {
     obs_data_set_default_int(settings, PROP_SMOOTH_BUFFER, 60);
     obs_data_set_default_string(settings, PROP_STREAM_ID, "");
     obs_data_set_default_string(settings, PROP_PASSPHRASE, "");
-    obs_data_set_default_int(settings, PROP_DECODE_BACKEND, 0); // Auto (D3D11VA + HEVC DPB Fix)
+    obs_data_set_default_int(settings, PROP_DECODE_BACKEND, 0); // Auto (Smart Polaris HEVC CPU / D3D11VA)
     obs_data_set_default_bool(settings, PROP_HW_DECODE, true);
     obs_data_set_default_bool(settings, PROP_ENABLE_AUDIO, true);
     obs_data_set_default_bool(settings, PROP_HOLD_LAST, false);
@@ -177,14 +177,14 @@ obs_properties_t* srt_source_properties(void* data) {
         props, PROP_DECODE_BACKEND, "Video Decoder (GPU / CPU)",
         OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT
     );
-    obs_property_list_add_int(dec_prop, "Auto (GPU — D3D11VA + HEVC DPB Fix)", 0);
-    obs_property_list_add_int(dec_prop, "GPU — D3D11VA (Direct3D 11 + HEVC DPB Fix)", 2);
+    obs_property_list_add_int(dec_prop, "Auto (Smart — CPU for AMD Polaris HEVC, GPU D3D11VA for H.264)", 0);
+    obs_property_list_add_int(dec_prop, "GPU — D3D11VA (Direct3D 11)", 2);
     obs_property_list_add_int(dec_prop, "CPU — Multi-Threaded Software (Zero GPU Artifacts)", 3);
-    obs_property_list_add_int(dec_prop, "GPU — DXVA2 (Legacy — Avoid on AMD RX 400/500)", 1);
+    obs_property_list_add_int(dec_prop, "GPU — DXVA2 (Legacy)", 1);
     obs_property_set_long_description(
         dec_prop,
-        "Auto uses D3D11VA with extra_hw_frames=8 and no LOW_DELAY flag on HEVC (DXVA2 causes green tiled "
-        "HEVC output on AMD RX 400/500 Polaris). Choose CPU Multi-Threaded Software if any GPU artifacts appear."
+        "Auto detects AMD RX 400/500 (Polaris UVD 6.3) and uses 4-thread CPU decode for HEVC to prevent "
+        "DPB motion ghosting and green artifacts while keeping clean GPU D3D11VA for H.264."
     );
     obs_properties_add_bool(props, PROP_ENABLE_AUDIO, "Receive Audio (Uncheck for Video-Only Ultra-Low Latency)");
     obs_properties_add_bool(props, PROP_HOLD_LAST, "Hold Last Frame on Disconnect");
