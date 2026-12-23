@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { normalizeTeam, idOk } from './engine.js';
 import { createTenantEngine } from './tenant-engine.js';
 import { createMobileHub } from './mobile-hub.js';
+import { createPlayerPovHub } from './player-pov-hub.js';
 import {
   createAccountManager,
   createLoginLimiter,
@@ -270,6 +271,12 @@ export async function createIglooServer(options = {}) {
       saveState: async (snap) => atomicWriteJson(mobileFile, snap)
     });
     await mobile.init();
+    const playerPovFile = path.join(tenantDir, 'player-pov-state.json');
+    const playerPov = createPlayerPovHub({
+      loadState: async () => readJsonSafe(playerPovFile, null),
+      saveState: async (snap) => atomicWriteJson(playerPovFile, snap)
+    });
+    await playerPov.init();
     engine.subscribe(({ gameId, changedKeys, state: decorated, switchedGlobal }) => {
       for (const [sock, meta] of sockets.entries()) {
         const targetGame = meta.pinnedGameId || engine.getActiveGameId();
@@ -292,7 +299,7 @@ export async function createIglooServer(options = {}) {
       }
     });
 
-    const entry = { engine, mobile, sockets, dir: tenantDir };
+    const entry = { engine, mobile, playerPov, sockets, dir: tenantDir };
     tenantEngines.set(key, entry);
     return entry;
   }
@@ -458,6 +465,13 @@ export async function createIglooServer(options = {}) {
           return sendJson(res, 200, { ok: true, state: await tenant.mobile.getState() });
         }
 
+        if (pathname === '/api/player-pov/state' && req.method === 'GET') {
+          if (!['admin', 'manager', 'controller', 'mobile'].includes(authUser.role)) {
+            return sendJson(res, 403, { ok: false, error: 'Player POV access requires controller, owner, or mobile key.' });
+          }
+          return sendJson(res, 200, { ok: true, state: await tenant.playerPov.getState() });
+        }
+
         if (pathname === '/api/state' && req.method === 'GET') {
           const st = await tenant.engine.getState(pinnedGameId);
           return sendJson(res, 200, { ok: true, state: st });
@@ -502,6 +516,25 @@ export async function createIglooServer(options = {}) {
             if (typeof body.name === 'string' && body.name.startsWith('mobile')) {
               const mobileRes = await tenant.mobile.rpc(body.name, body.payload || {});
               if (mobileRes !== null) return sendJson(res, 200, { ok: true, result: mobileRes });
+            }
+            if (body.name === 'playerPovImportRoster') {
+              const st = await tenant.engine.getState(pinnedGameId || body.gameId || '');
+              const sb = st.scoreboardDraft || {};
+              const left = st.teamLibrary.find(t => t.id === sb.leftId) || {};
+              const right = st.teamLibrary.find(t => t.id === sb.rightId) || {};
+              const leftPlayers = Array.isArray(left.players) ? left.players.slice(0, 5).map(p => p?.ign || p?.name || '') : [];
+              const rightPlayers = Array.isArray(right.players) ? right.players.slice(0, 5).map(p => p?.ign || p?.name || '') : [];
+              const rosterRes = await tenant.playerPov.rpc('playerPovApplyRoster', {
+                leftTeamAbbr: left.abbreviation || '',
+                leftPlayers,
+                rightTeamAbbr: right.abbreviation || '',
+                rightPlayers
+              });
+              return sendJson(res, 200, { ok: true, result: rosterRes });
+            }
+            if (typeof body.name === 'string' && body.name.startsWith('playerPov')) {
+              const povRes = await tenant.playerPov.rpc(body.name, body.payload || {});
+              if (povRes !== null) return sendJson(res, 200, { ok: true, result: povRes });
             }
             const result = await tenant.engine.rpc(body.name, body.payload || {}, pinnedGameId || body.gameId || '');
             return sendJson(res, 200, { ok: true, result });
@@ -600,7 +633,7 @@ export async function createIglooServer(options = {}) {
       const url = new URL(req.url || '/', `http://${host}`);
       const pathname = normalizePathname(url.pathname);
       const key = req.headers['sec-websocket-key'];
-      if ((pathname !== '/api/ws' && pathname !== '/api/mobile/signal') || !key) {
+      if ((pathname !== '/api/ws' && pathname !== '/api/mobile/signal' && pathname !== '/api/player-pov/signal') || !key) {
         socket.destroy();
         return;
       }
@@ -620,7 +653,56 @@ export async function createIglooServer(options = {}) {
           socket.destroy();
           return;
         }
+        if (pathname === '/api/player-pov/signal') {
+        if (!['admin', 'manager', 'controller', 'mobile'].includes(authUser.role)) {
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
         const accept = crypto
+          .createHash('sha1')
+          .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+          .digest('base64');
+        socket.write(
+          'HTTP/1.1 101 Switching Protocols\r\n' +
+          'Upgrade: websocket\r\n' +
+          'Connection: Upgrade\r\n' +
+          `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+        );
+        const peerId = crypto.randomUUID();
+        const role = url.searchParams.get('role') || 'dashboard';
+        try {
+          tenant.playerPov.registerPeer(peerId, {
+            role,
+            send: (msg) => socket.write(encodeWsFrame(msg))
+          });
+        } catch (err) {
+          socket.write(encodeWsFrame(JSON.stringify({ type: 'error', error: err.message })));
+          socket.end();
+          return;
+        }
+        let pBuf = Buffer.alloc(0);
+        const MAX_WS_BUFFER = 64 * 1024;
+        socket.on('data', (chunk) => {
+          if (pBuf.length + chunk.length > MAX_WS_BUFFER) {
+            tenant.playerPov.unregisterPeer(peerId);
+            socket.destroy();
+            return;
+          }
+          pBuf = Buffer.concat([pBuf, chunk]);
+          pBuf = decodeWsFrames(
+            pBuf,
+            (msgText) => { tenant.playerPov.handleMessage(peerId, msgText).catch(() => {}); },
+            () => { tenant.playerPov.unregisterPeer(peerId); socket.end(); }
+          );
+        });
+        const cleanup = () => tenant.playerPov.unregisterPeer(peerId);
+        socket.on('close', cleanup);
+        socket.on('error', cleanup);
+        return;
+      }
+
+      const accept = crypto
           .createHash('sha1')
           .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
           .digest('base64');
@@ -660,6 +742,55 @@ export async function createIglooServer(options = {}) {
           );
         });
         const cleanup = () => tenant.mobile.unregisterPeer(peerId);
+        socket.on('close', cleanup);
+        socket.on('error', cleanup);
+        return;
+      }
+
+      if (pathname === '/api/player-pov/signal') {
+        if (!['admin', 'manager', 'controller', 'mobile'].includes(authUser.role)) {
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+        const accept = crypto
+          .createHash('sha1')
+          .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+          .digest('base64');
+        socket.write(
+          'HTTP/1.1 101 Switching Protocols\r\n' +
+          'Upgrade: websocket\r\n' +
+          'Connection: Upgrade\r\n' +
+          `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+        );
+        const peerId = crypto.randomUUID();
+        const role = url.searchParams.get('role') || 'dashboard';
+        try {
+          tenant.playerPov.registerPeer(peerId, {
+            role,
+            send: (msg) => socket.write(encodeWsFrame(msg))
+          });
+        } catch (err) {
+          socket.write(encodeWsFrame(JSON.stringify({ type: 'error', error: err.message })));
+          socket.end();
+          return;
+        }
+        let pBuf = Buffer.alloc(0);
+        const MAX_WS_BUFFER = 64 * 1024;
+        socket.on('data', (chunk) => {
+          if (pBuf.length + chunk.length > MAX_WS_BUFFER) {
+            tenant.playerPov.unregisterPeer(peerId);
+            socket.destroy();
+            return;
+          }
+          pBuf = Buffer.concat([pBuf, chunk]);
+          pBuf = decodeWsFrames(
+            pBuf,
+            (msgText) => { tenant.playerPov.handleMessage(peerId, msgText).catch(() => {}); },
+            () => { tenant.playerPov.unregisterPeer(peerId); socket.end(); }
+          );
+        });
+        const cleanup = () => tenant.playerPov.unregisterPeer(peerId);
         socket.on('close', cleanup);
         socket.on('error', cleanup);
         return;

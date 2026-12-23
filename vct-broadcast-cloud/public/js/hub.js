@@ -99,6 +99,17 @@
       }
     }
 
+    const playerPovOverlayCard = document.getElementById('playerPovOverlayCard');
+    if (playerPovOverlayCard) {
+      if (currentUser?.mobileKey) {
+        playerPovOverlayCard.hidden = false;
+        document.getElementById('playerPovOverlayUrl').textContent =
+          `${location.origin}/graphics/player-pov.html?key=${encodeURIComponent(currentUser.mobileKey)}`;
+      } else {
+        playerPovOverlayCard.hidden = true;
+      }
+    }
+
     const mobileCard = document.getElementById('mobileSignalCard');
     if (mobileCard) {
       if (currentUser?.mobileKey) {

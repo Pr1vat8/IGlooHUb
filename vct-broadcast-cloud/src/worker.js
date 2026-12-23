@@ -1,5 +1,6 @@
 import { createTenantEngine } from './tenant-engine.js';
 import { createMobileHub } from './mobile-hub.js';
+import { createPlayerPovHub } from './player-pov-hub.js';
 import {
   createAccountManager,
   createLoginLimiter,
@@ -128,6 +129,11 @@ export class BroadcastHubDO {
       saveState: async (snap) => { await this.state.storage.put('mobileState', snap); }
     });
 
+    this.playerPov = createPlayerPovHub({
+      loadState: async () => (await this.state.storage.get('playerPovState')) || null,
+      saveState: async (snap) => { await this.state.storage.put('playerPovState', snap); }
+    });
+
     this.engine.subscribe(({ gameId, changedKeys, state: decorated, switchedGlobal }) => {
       for (const [ws, meta] of this.sockets.entries()) {
         const targetGame = meta.pinnedGameId || this.engine.getActiveGameId();
@@ -173,7 +179,7 @@ export class BroadcastHubDO {
 
   async ensureEngineReady() {
     if (!this.engineReadyPromise) {
-      this.engineReadyPromise = Promise.all([this.engine.init(), this.mobile.init()])
+      this.engineReadyPromise = Promise.all([this.engine.init(), this.mobile.init(), this.playerPov.init()])
         .catch((err) => { this.engineReadyPromise = null; throw err; });
     }
     return this.engineReadyPromise;
@@ -318,6 +324,35 @@ export class BroadcastHubDO {
       return jsonResponse({ ok: true, state: await this.mobile.getState() });
     }
 
+    // Player POV (VDO.Ninja) Switcher WebSocket & State
+    if (pathname === '/api/player-pov/signal' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+      const role = url.searchParams.get('role') || 'dashboard';
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+      const peerId = crypto.randomUUID();
+      try {
+        this.playerPov.registerPeer(peerId, { role, send: (msg) => server.send(msg) });
+      } catch (err) {
+        server.send(JSON.stringify({ type: 'error', error: err.message }));
+        server.close(1008, err.message);
+        return new Response(null, { status: 101, webSocket: client });
+      }
+      server.addEventListener('message', (event) => {
+        if (typeof event.data === 'string' && event.data.length <= 65536) {
+          this.playerPov.handleMessage(peerId, event.data).catch(() => {});
+        }
+      });
+      const cleanup = () => this.playerPov.unregisterPeer(peerId);
+      server.addEventListener('close', cleanup);
+      server.addEventListener('error', cleanup);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    if (pathname === '/api/player-pov/state' && request.method === 'GET') {
+      return jsonResponse({ ok: true, state: await this.playerPov.getState() });
+    }
+
     // Tenant Workspace WebSocket
     if (pathname === '/api/ws' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
       const pair = new WebSocketPair();
@@ -392,6 +427,25 @@ export class BroadcastHubDO {
         if (typeof body.name === 'string' && body.name.startsWith('mobile')) {
           const mobileRes = await this.mobile.rpc(body.name, body.payload || {});
           if (mobileRes !== null) return jsonResponse({ ok: true, result: mobileRes });
+        }
+        if (body.name === 'playerPovImportRoster') {
+          const st = await this.engine.getState(pinnedGameId || body.gameId || '');
+          const sb = st.scoreboardDraft || {};
+          const left = st.teamLibrary.find(t => t.id === sb.leftId) || {};
+          const right = st.teamLibrary.find(t => t.id === sb.rightId) || {};
+          const leftPlayers = Array.isArray(left.players) ? left.players.slice(0, 5).map(p => p?.ign || p?.name || '') : [];
+          const rightPlayers = Array.isArray(right.players) ? right.players.slice(0, 5).map(p => p?.ign || p?.name || '') : [];
+          const rosterRes = await this.playerPov.rpc('playerPovApplyRoster', {
+            leftTeamAbbr: left.abbreviation || '',
+            leftPlayers,
+            rightTeamAbbr: right.abbreviation || '',
+            rightPlayers
+          });
+          return jsonResponse({ ok: true, result: rosterRes });
+        }
+        if (typeof body.name === 'string' && body.name.startsWith('playerPov')) {
+          const povRes = await this.playerPov.rpc(body.name, body.payload || {});
+          if (povRes !== null) return jsonResponse({ ok: true, result: povRes });
         }
         const result = await this.engine.rpc(body.name, body.payload || {}, pinnedGameId || body.gameId || '');
         return jsonResponse({ ok: true, result });
@@ -478,9 +532,9 @@ export default {
       const workspaceId = authUser.workspaceId || authUser.username;
       const tenantStub = getTenantStub(env, workspaceId);
 
-      if (pathname.startsWith('/api/mobile/')) {
+      if (pathname.startsWith('/api/mobile/') || pathname.startsWith('/api/player-pov/')) {
         if (!['admin', 'manager', 'controller', 'mobile'].includes(authUser.role)) {
-          return jsonResponse({ ok: false, error: 'Mobile POV access requires controller, owner, or mobile key.' }, 403);
+          return jsonResponse({ ok: false, error: 'POV access requires controller, owner, or mobile key.' }, 403);
         }
       } else if (pathname === '/api/rpc' && request.method === 'POST') {
         const cloneReq = request.clone();

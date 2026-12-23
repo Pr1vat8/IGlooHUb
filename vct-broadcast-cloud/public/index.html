@@ -61,6 +61,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 18h.01"/></svg>
             <span>Mobile POV</span>
           </button>
+          <button type="button" class="tab-btn" data-route="live/player-pov" data-roles="admin,manager,controller" data-src="/dashboard/player-pov.html" title="Player POV Switcher (VDO.Ninja)" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+            <span>Player POV</span>
+          </button>
         </div>
 
         <div class="nav-group" data-group-roles="admin,manager,editor" hidden>
@@ -252,6 +256,18 @@
                 <div class="url-box">
                   <span id="mobileOverlayUrl"></span>
                   <button type="button" class="ig-btn ig-btn-sm" data-copy="mobileOverlayUrl">Copy</button>
+                </div>
+              </div>
+
+              <div class="url-card" id="playerPovOverlayCard">
+                <div class="url-card-top">
+                  <h3>Player POV Switcher Overlay (VDO.Ninja)</h3>
+                  <span class="ig-badge ig-badge-accent">Mobile key</span>
+                </div>
+                <p class="url-card-desc">Add as a 1920×1080 Browser Source for 0 ms 10-slot 5v5 player screen share &amp; facecam POV switching via VDO.Ninja.</p>
+                <div class="url-box">
+                  <span id="playerPovOverlayUrl"></span>
+                  <button type="button" class="ig-btn ig-btn-sm" data-copy="playerPovOverlayUrl">Copy</button>
                 </div>
               </div>
 

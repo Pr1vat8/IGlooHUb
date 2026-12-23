@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node --max-old-space-size=256 src/local-server.js",
     "test": "node tests/cloud.test.js",
-    "check": "node --check src/game-profiles.js && node --check src/engine.js && node --check src/tenant-engine.js && node --check src/p1-protocol.js && node --check src/mobile-hub.js && node --check src/auth.js && node --check src/worker.js && node --check src/local-server.js && node --check public/js/igloo-ui.js && node --check public/js/broadcast-client.js && node --check public/js/hub.js && node --check public/js/login.js && node --check public/dashboard/dock.js && node --check public/dashboard/mobile-pov.js && node --check public/graphics/mobile-pov.js",
+    "check": "node --check src/game-profiles.js && node --check src/engine.js && node --check src/tenant-engine.js && node --check src/p1-protocol.js && node --check src/mobile-hub.js && node --check src/player-pov-hub.js && node --check src/auth.js && node --check src/worker.js && node --check src/local-server.js && node --check public/js/igloo-ui.js && node --check public/js/broadcast-client.js && node --check public/js/hub.js && node --check public/js/login.js && node --check public/dashboard/dock.js && node --check public/dashboard/mobile-pov.js && node --check public/dashboard/player-pov.js && node --check public/graphics/mobile-pov.js && node --check public/graphics/player-pov.js",
     "cf:dev": "npx wrangler dev",
     "cf:deploy": "npx wrangler deploy"
   },

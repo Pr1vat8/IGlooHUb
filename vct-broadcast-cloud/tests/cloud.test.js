@@ -386,7 +386,86 @@ async function runTests() {
     assert.equal(povOverlayRes.status, 200);
     assert.ok(povOverlayRes.headers.get('content-security-policy')?.includes('frame-src \'self\' https: http:'));
 
-    console.log('PASS: Security baseline, RBAC, tenant isolation, backup/export/import, P1 protocol, IglooCaster WHIP & Mobile POV all verified.');
+    // 15. Player POV (VDO.Ninja) 10-slot hub, push/view URL generation, roster import, XSS rejection, RBAC & OBS overlay
+    assert.equal((await fetch(`${baseUrl}/api/player-pov/state?key=${overlayKey}`)).status, 403, 'Overlay key must be blocked from player POV');
+    const ppStateInitRes = await fetch(`${baseUrl}/api/player-pov/state?key=${mobileKey}`);
+    assert.equal(ppStateInitRes.status, 200, 'Mobile key must read player POV state');
+    const ppInitState = (await ppStateInitRes.json()).state;
+    assert.equal(ppInitState.slotCount, 10);
+    assert.ok(ppInitState.roomName && ppInitState.roomName.startsWith('igloo_room_'), 'Room name must auto-generate');
+    assert.ok(ppInitState.directorUrl.includes(`director=${ppInitState.roomName}`), 'Director URL must include room name');
+
+    // Generate links for all 10 slots
+    const genAllRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'playerPovGenerateAll', payload: {} })
+    });
+    assert.equal(genAllRes.status, 200);
+    const genAllBody = (await genAllRes.json()).result;
+    assert.equal(genAllBody.generated, 10);
+    for (const s of genAllBody.state.slots) {
+      assert.ok(s.streamId, `Slot ${s.slot} must have streamId`);
+      assert.ok(s.resolvedPushUrl.includes(`push=${s.streamId}`), `Slot ${s.slot} push URL must include streamId`);
+      assert.ok(s.resolvedPushUrl.includes(`room=${ppInitState.roomName}`), `Slot ${s.slot} push URL must include room`);
+      assert.ok(s.resolvedPushUrl.includes('screenshare'), `Slot ${s.slot} default push URL must be screenshare`);
+      assert.ok(s.resolvedViewUrl.includes(`view=${s.streamId}`), `Slot ${s.slot} view URL must include streamId`);
+      assert.ok(s.resolvedViewUrl.includes('cleanoutput'), `Slot ${s.slot} view URL must include cleanoutput`);
+    }
+
+    // Switch slot 1 to webcam mode and check push URL flags
+    const webcamRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'playerPovUpdateSlot', payload: { slot: 1, captureMode: 'webcam' } })
+    });
+    assert.equal(webcamRes.status, 200);
+    const webcamSlot1 = (await webcamRes.json()).result.slot;
+    assert.ok(webcamSlot1.resolvedPushUrl.includes('webcam'), 'Webcam push URL must include webcam flag');
+    assert.ok(webcamSlot1.resolvedPushUrl.includes('noaudio'), 'Webcam push URL must include noaudio flag');
+
+    // Reject javascript: XSS in customViewUrl
+    const badCustomRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'playerPovUpdateSlot', payload: { slot: 2, captureMode: 'custom', customViewUrl: 'javascript:alert(1)' } })
+    });
+    assert.equal(badCustomRes.status, 400, 'javascript: URLs must be rejected in customViewUrl');
+
+    // Cut active POV to slot 6 and adjust audio
+    assert.equal((await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'playerPovSetActive', payload: { slot: 6 } })
+    })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'playerPovSetAudio', payload: { slot: 6, audioGain: 115, audioMuted: true } })
+    })).status, 200);
+
+    // Import active match rosters from Scoreboard into slots 1–10
+    const rosterRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'playerPovImportRoster', payload: {} })
+    });
+    assert.equal(rosterRes.status, 200);
+
+    const ppAfter = (await (await fetch(`${baseUrl}/api/player-pov/state`, { headers: { cookie: mgr.cookie } })).json()).state;
+    assert.equal(ppAfter.activeSlot, 6);
+    assert.equal(ppAfter.slots[5].audioGain, 115);
+    assert.equal(ppAfter.slots[5].audioMuted, true);
+    assert.ok(ppAfter.slots[0].teamAbbr || ppAfter.slots[5].teamAbbr, 'Import roster should populate team tags');
+
+    // RBAC on dashboard page & OBS overlay CSP
+    assert.equal((await fetch(`${baseUrl}/dashboard/player-pov.html`, { headers: { cookie: sbEditor.cookie } })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/dashboard/player-pov.html`, { headers: { cookie: mgr.cookie } })).status, 200);
+    const ppOverlayRes = await fetch(`${baseUrl}/graphics/player-pov.html?key=${mobileKey}`);
+    assert.equal(ppOverlayRes.status, 200);
+    assert.ok(ppOverlayRes.headers.get('content-security-policy')?.includes('frame-src \'self\' https: http:'));
+
+    console.log('PASS: Security baseline, RBAC, tenant isolation, backup/export/import, P1 protocol, IglooCaster WHIP, Mobile POV & Player POV (VDO.Ninja) all verified.');
   } finally {
     server.close();
     fs.rmSync(testDataDir, { recursive: true, force: true });

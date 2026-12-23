@@ -13,7 +13,8 @@ export const READ_ONLY_RPCS = new Set([
 const ROLE_ALLOWED_RPCS = {
   overlay: READ_ONLY_RPCS,
   mobile: new Set([
-    'mobileGetState', 'mobileUpdateTelemetry', 'mobileSetActivePov', 'mobileRequestKeyframe'
+    'mobileGetState', 'mobileUpdateTelemetry', 'mobileSetActivePov', 'mobileRequestKeyframe',
+    'playerPovGetState', 'playerPovSetActive'
   ]),
   editor: new Set([
     'listCustomFonts', 'listGameProfiles', 'setActiveGame', 'saveGameProfile',
@@ -32,7 +33,10 @@ const ROLE_ALLOWED_RPCS = {
     'scoreboardStage', 'scoreboardPreviewAction', 'scoreboardTakeLive', 'scoreboardUpdateLive', 'scoreboardHideLive',
     'scoreboardLoadLayout', 'scoreboardGetLayout', 'scoreboardGetTemplate',
     'mobileGetState', 'mobileUpdateSlot', 'mobileGenerateToken', 'mobileSetConfig',
-    'mobileSetActivePov', 'mobileSetAudio', 'mobileRequestKeyframe', 'mobileClearSlot'
+    'mobileSetActivePov', 'mobileSetAudio', 'mobileRequestKeyframe', 'mobileClearSlot',
+    'playerPovGetState', 'playerPovUpdateSlot', 'playerPovGenerateSlot', 'playerPovGenerateAll',
+    'playerPovSetConfig', 'playerPovSetActive', 'playerPovSetAudio', 'playerPovClearSlot',
+    'playerPovImportRoster'
   ]),
   data_manager: new Set([
     'listCustomFonts', 'listGameProfiles', 'setActiveGame', 'saveGameProfile',
@@ -62,7 +66,7 @@ export function canRoleAccessPage(role, pathname) {
     return ['/dashboard/editor.html', '/dashboard/victory-editor.html', '/dashboard/scoreboard-editor.html'].includes(pathname);
   }
   if (role === 'controller') {
-    return ['/dashboard/control.html', '/dashboard/scoreboard-control.html', '/dashboard/dock.html', '/dashboard/mobile-pov.html'].includes(pathname);
+    return ['/dashboard/control.html', '/dashboard/scoreboard-control.html', '/dashboard/dock.html', '/dashboard/mobile-pov.html', '/dashboard/player-pov.html'].includes(pathname);
   }
   if (role === 'data_manager') {
     return ['/dashboard/library.html'].includes(pathname);
