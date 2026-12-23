@@ -6,7 +6,7 @@
   <title>Player POV Switcher (VDO.Ninja) — IglooHub</title>
   <link rel="stylesheet" href="/css/igloo.css?v=8">
   <link rel="stylesheet" href="shared.css?v=8">
-  <link rel="stylesheet" href="player-pov.css?v=2">
+  <link rel="stylesheet" href="player-pov.css?v=4">
 </head>
 <body>
   <div class="app">
@@ -47,7 +47,6 @@
       </div>
 
       <div class="program-viewport" id="programViewport">
-        <div class="program-frame-host" id="programFrameHost"></div>
         <div class="program-standby" id="programStandby">
           <span class="program-standby-pill" id="programStandbyPill">PROGRAM STANDBY</span>
           <strong id="programStandbyTitle">OFF AIR</strong>
@@ -67,6 +66,9 @@
     </div>
 
     <div class="pov-grid" id="povGrid"></div>
+
+    <!-- Single persistent iframe pool so cutting POVs, filtering teams, or switching tabs NEVER drops WebRTC -->
+    <div id="liveFeedStage" class="live-feed-stage"></div>
   </div>
 
   <!-- Player Slot Setup Modal -->
@@ -202,6 +204,6 @@
 
   <script src="/js/igloo-ui.js?v=8"></script>
   <script src="/js/broadcast-client.js?v=8"></script>
-  <script src="player-pov.js?v=3"></script>
+  <script src="player-pov.js?v=4"></script>
 </body>
 </html>

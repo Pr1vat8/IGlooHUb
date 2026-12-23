@@ -6,6 +6,9 @@
   const sidebarBackdrop = document.getElementById('sidebarBackdrop');
   const mobilePageTitle = document.getElementById('mobilePageTitle');
   const frame = document.getElementById('activeToolFrame');
+  const workspaceEl = frame ? frame.parentElement : null;
+  const KEEP_ALIVE_ROUTES = new Set(['live/mobile', 'live/player-pov']);
+  const keepAliveFrames = new Map(); // route -> HTMLIFrameElement
   const panels = {
     games: document.getElementById('gamesPanel'),
     links: document.getElementById('linksPanel'),
@@ -387,14 +390,27 @@
     setMobileMenu(false);
 
     for (const p of Object.values(panels)) p.hidden = true;
+    frame.hidden = true;
+    for (const kf of keepAliveFrames.values()) kf.hidden = true;
+
     if (btn.dataset.panel) {
-      frame.hidden = true;
       const panel = panels[btn.dataset.panel];
       if (panel) panel.hidden = false;
       if (btn.dataset.panel === 'games') loadState();
       if (btn.dataset.panel === 'links') refreshUrls();
       if (btn.dataset.panel === 'staff' && ['admin', 'manager'].includes(currentUser?.role)) loadAccounts();
       if (btn.dataset.panel === 'backup') refreshBackupMeta();
+    } else if (KEEP_ALIVE_ROUTES.has(targetRoute) && workspaceEl) {
+      let kf = keepAliveFrames.get(targetRoute);
+      if (!kf) {
+        kf = document.createElement('iframe');
+        kf.className = 'hub-tool-frame';
+        kf.title = btn.title || targetRoute;
+        kf.setAttribute('src', btn.dataset.src);
+        workspaceEl.appendChild(kf);
+        keepAliveFrames.set(targetRoute, kf);
+      }
+      kf.hidden = false;
     } else {
       frame.hidden = false;
       const targetSrc = btn.dataset.src === '/dashboard/dock.html'

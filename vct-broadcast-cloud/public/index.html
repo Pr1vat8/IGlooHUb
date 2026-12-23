@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>IglooHub — Broadcast Production Suite</title>
   <link rel="stylesheet" href="/css/igloo.css?v=6">
-  <link rel="stylesheet" href="/css/hub.css?v=6">
+  <link rel="stylesheet" href="/css/hub.css?v=9">
 </head>
 <body>
   <div class="shell" id="hubShell">
@@ -124,8 +124,8 @@
     </aside>
 
     <main class="workspace">
-      <!-- Single lazy iframe loads only 1 tool at a time for ultra-low RAM -->
-      <iframe id="activeToolFrame" title="Active broadcast workspace" hidden></iframe>
+      <!-- Active tool iframe (Mobile POV & Player POV use lazy keep-alive frames so WebRTC never drops) -->
+      <iframe id="activeToolFrame" class="hub-tool-frame" title="Active broadcast workspace" hidden></iframe>
 
       <!-- Game Profiles Panel -->
       <section class="hub-panel" id="gamesPanel" hidden>
@@ -397,6 +397,6 @@
   </div>
 
   <script src="/js/igloo-ui.js?v=8"></script>
-  <script src="/js/hub.js?v=8"></script>
+  <script src="/js/hub.js?v=9"></script>
 </body>
 </html>

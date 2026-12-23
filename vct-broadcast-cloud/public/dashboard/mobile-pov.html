@@ -6,7 +6,7 @@
   <title>Mobile POV Switcher (IglooCaster WHIP) — IglooHub</title>
   <link rel="stylesheet" href="/css/igloo.css?v=8">
   <link rel="stylesheet" href="shared.css?v=8">
-  <link rel="stylesheet" href="mobile-pov.css?v=9">
+  <link rel="stylesheet" href="mobile-pov.css?v=10">
 </head>
 <body>
   <div class="app">
@@ -43,7 +43,6 @@
       </div>
 
       <div class="program-viewport" id="programViewport">
-        <div class="program-frame-host" id="programFrameHost"></div>
         <div class="program-standby" id="programStandby">
           <span class="program-standby-pill" id="programStandbyPill">PROGRAM STANDBY</span>
           <strong id="programStandbyTitle">OFF AIR</strong>
@@ -59,6 +58,9 @@
     </div>
 
     <div class="pov-grid" id="povGrid"></div>
+
+    <!-- Single persistent iframe pool so cutting POVs or switching tabs NEVER drops WebRTC/WHIP connections -->
+    <div id="liveFeedStage" class="live-feed-stage"></div>
   </div>
 
   <!-- IglooCaster & Slot Setup Modal -->
@@ -166,6 +168,6 @@
 
   <script src="/js/igloo-ui.js?v=8"></script>
   <script src="/js/broadcast-client.js?v=8"></script>
-  <script src="mobile-pov.js?v=9"></script>
+  <script src="mobile-pov.js?v=10"></script>
 </body>
 </html>

@@ -1,5 +1,9 @@
 /* IglooHub Player POV (VDO.Ninja) — Main ON AIR Program Monitor + 10-Slot 5v5 Multiviewer */
 /* Low-RAM policy: no permanent will-change layers, no backdrop-filter blur, no infinite animations */
+.app {
+  position: relative;
+}
+
 .top-controls {
   display: flex;
   align-items: center;
@@ -154,7 +158,7 @@
   position: absolute;
   left: 16px;
   bottom: 16px;
-  z-index: 4;
+  z-index: 20;
   pointer-events: none;
   display: inline-flex;
   align-items: center;
@@ -736,6 +740,82 @@
   font-size: 11.5px;
   font-weight: 700;
   color: var(--ig-text-soft);
+}
+
+/* Persistent Single-Iframe Stage (moves live WebRTC iframes without reload) */
+.live-feed-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.live-feed-box {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #05080f;
+  pointer-events: auto;
+  z-index: 6;
+}
+
+.live-feed-box.is-program {
+  z-index: 8;
+  border-radius: 0;
+}
+
+.live-feed-box.is-parked {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  width: 1px !important;
+  height: 1px !important;
+}
+
+.live-feed-box:fullscreen {
+  left: 0 !important;
+  top: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  border-radius: 0;
+  z-index: 999;
+  background: #000;
+}
+
+.live-feed-box iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+.live-box-click-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+}
+
+.live-box-click-layer[hidden] {
+  display: none;
+}
+
+.live-box-click-layer:hover {
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.live-box-click-layer:hover .slot-click-hint,
+.live-box-click-layer:focus-visible .slot-click-hint {
+  opacity: 1;
 }
 
 .hotkey-hint {

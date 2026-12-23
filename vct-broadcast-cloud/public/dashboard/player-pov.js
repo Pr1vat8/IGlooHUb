@@ -19,9 +19,10 @@
   const signalStatus = document.getElementById('signalStatus');
   const filterBtns = Array.from(document.querySelectorAll('.filter-pill'));
 
-  // Main Program Monitor elements
+  // Main Program Monitor & Persistent Feed Stage elements
+  const appEl = document.querySelector('.app');
+  const liveFeedStage = document.getElementById('liveFeedStage');
   const programViewport = document.getElementById('programViewport');
-  const programFrameHost = document.getElementById('programFrameHost');
   const programStandby = document.getElementById('programStandby');
   const programStandbyPill = document.getElementById('programStandbyPill');
   const programStandbyTitle = document.getElementById('programStandbyTitle');
@@ -59,6 +60,7 @@
   let multiviewEnabled = true;
   let programAudioMuted = true;
   let rafPending = false;
+  let layoutRafPending = false;
   let ws = null;
   let reconnectTimer = null;
   let pingTimer = null;
@@ -66,8 +68,7 @@
   const pausedCardSlots = new Set();
   const audioDebounce = new Map();
   const cardEls = new Map();
-  const cardMounts = new Map(); // slotNum -> { url, iframe, timer }
-  let programMount = null;      // { slot, url, iframe, timer }
+  const slotFeeds = new Map(); // slotNum -> { url, box, iframe, clickLayer, clickHint, timer }
 
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -164,34 +165,113 @@
     } catch (_) {}
   }
 
-  function unmountIframeEntry(entry) {
+  function unmountSlotFeed(slotNum) {
+    const entry = slotFeeds.get(slotNum);
     if (!entry) return;
+    slotFeeds.delete(slotNum);
     if (entry.timer) clearTimeout(entry.timer);
     try {
       entry.iframe.onload = null;
       entry.iframe.src = 'about:blank';
-      entry.iframe.remove();
+      entry.box.remove();
     } catch (_) {}
   }
 
-  function unmountProgram() {
-    if (!programMount) return;
-    unmountIframeEntry(programMount);
-    programMount = null;
-  }
-
-  function unmountCardFeed(slotNum) {
-    const entry = cardMounts.get(slotNum);
-    if (!entry) return;
-    cardMounts.delete(slotNum);
-    unmountIframeEntry(entry);
-  }
-
   function unmountAllIframes() {
-    unmountProgram();
-    for (const slotNum of Array.from(cardMounts.keys())) {
-      unmountCardFeed(slotNum);
+    for (const slotNum of Array.from(slotFeeds.keys())) {
+      unmountSlotFeed(slotNum);
     }
+  }
+
+  function getFeedAudioState(slot) {
+    const isLive = Boolean(state && state.activeSlot === slot.slot);
+    if (!isLive) return { muted: true, gain: 0 };
+    return {
+      muted: programAudioMuted || Boolean(slot.audioMuted),
+      gain: slot.audioGain ?? 100
+    };
+  }
+
+  function ensureSlotFeed(slot) {
+    const url = slot.resolvedViewUrl ? String(slot.resolvedViewUrl) : '';
+    const existing = slotFeeds.get(slot.slot);
+    if (existing && existing.url === url) return existing;
+    if (existing) unmountSlotFeed(slot.slot);
+
+    const box = document.createElement('div');
+    box.className = 'live-feed-box is-parked';
+
+    const iframe = document.createElement('iframe');
+    iframe.allow = 'autoplay; fullscreen; camera; microphone; display-capture';
+    iframe.setAttribute('referrerpolicy', 'no-referrer');
+
+    const clickLayer = document.createElement('button');
+    clickLayer.type = 'button';
+    clickLayer.className = 'live-box-click-layer';
+    clickLayer.title = `Click to cut P${pad2(slot.slot)} ON AIR`;
+    const clickHint = document.createElement('span');
+    clickHint.className = 'slot-click-hint';
+    clickHint.textContent = `CUT TO P${pad2(slot.slot)}`;
+    clickLayer.appendChild(clickHint);
+    clickLayer.addEventListener('click', () => cutToSlot(slot.slot));
+
+    const entry = { url, box, iframe, clickLayer, clickHint, timer: 0 };
+    iframe.onload = () => {
+      const latest = state?.slots?.find(s => s.slot === slot.slot) || slot;
+      const aud = getFeedAudioState(latest);
+      applyIframeAudio(iframe, aud.muted, aud.gain);
+      entry.timer = setTimeout(() => {
+        const cur = state?.slots?.find(s => s.slot === slot.slot) || latest;
+        const a2 = getFeedAudioState(cur);
+        applyIframeAudio(iframe, a2.muted, a2.gain);
+      }, 650);
+    };
+    iframe.src = url;
+
+    box.append(iframe, clickLayer);
+    liveFeedStage.appendChild(box);
+    slotFeeds.set(slot.slot, entry);
+    return entry;
+  }
+
+  function syncFeedPositions() {
+    layoutRafPending = false;
+    if (!appEl) return;
+    const appRect = appEl.getBoundingClientRect();
+    const appHidden = appRect.width === 0 || appRect.height === 0;
+    const activeNum = state?.activeSlot || 0;
+
+    for (const [slotNum, entry] of slotFeeds.entries()) {
+      const isLive = activeNum === slotNum;
+      const cardRef = cardEls.get(slotNum);
+      const targetEl = isLive ? programViewport : cardRef?.viewport;
+      const targetRect = targetEl ? targetEl.getBoundingClientRect() : null;
+      const canShow = !appHidden && targetRect && targetRect.width > 0 && targetRect.height > 0;
+
+      if (!canShow) {
+        entry.box.classList.add('is-parked');
+        entry.box.classList.toggle('is-program', isLive);
+        entry.clickLayer.hidden = isLive;
+        continue;
+      }
+
+      entry.box.classList.remove('is-parked');
+      entry.box.classList.toggle('is-program', isLive);
+      entry.clickLayer.hidden = isLive;
+      entry.clickHint.textContent = `CUT TO P${pad2(slotNum)}`;
+      if (document.fullscreenElement !== entry.box) {
+        entry.box.style.left = `${Math.round(targetRect.left - appRect.left)}px`;
+        entry.box.style.top = `${Math.round(targetRect.top - appRect.top)}px`;
+        entry.box.style.width = `${Math.round(targetRect.width)}px`;
+        entry.box.style.height = `${Math.round(targetRect.height)}px`;
+      }
+    }
+  }
+
+  function scheduleLayout() {
+    if (layoutRafPending) return;
+    layoutRafPending = true;
+    requestAnimationFrame(syncFeedPositions);
   }
 
   function refreshModalPreviews() {
@@ -302,14 +382,8 @@
     const active = state?.activeSlot ? state.slots.find(s => s.slot === state.activeSlot) : null;
     renderProgramBar(active);
 
-    if (document.hidden) {
-      unmountProgram();
-      return;
-    }
-
     const targetUrl = active?.resolvedViewUrl ? String(active.resolvedViewUrl) : '';
     if (!targetUrl) {
-      unmountProgram();
       programStandby.hidden = false;
       if (!active) {
         programStandbyPill.textContent = 'PROGRAM STANDBY';
@@ -325,31 +399,6 @@
     }
 
     programStandby.hidden = true;
-    const effectiveMuted = programAudioMuted || Boolean(active.audioMuted);
-    const gainPct = active.audioGain ?? 100;
-
-    if (!programMount || programMount.url !== targetUrl) {
-      unmountProgram();
-      const iframe = document.createElement('iframe');
-      iframe.allow = 'autoplay; fullscreen; camera; microphone; display-capture';
-      iframe.setAttribute('referrerpolicy', 'no-referrer');
-      const created = { slot: active.slot, url: targetUrl, iframe, timer: 0 };
-      iframe.onload = () => {
-        const latestActive = state?.activeSlot ? state.slots.find(s => s.slot === state.activeSlot) : null;
-        applyIframeAudio(iframe, programAudioMuted || Boolean(latestActive?.audioMuted), latestActive?.audioGain ?? 100);
-        created.timer = setTimeout(() => {
-          const cur = state?.activeSlot ? state.slots.find(s => s.slot === state.activeSlot) : null;
-          applyIframeAudio(iframe, programAudioMuted || Boolean(cur?.audioMuted), cur?.audioGain ?? 100);
-        }, 650);
-      };
-      iframe.src = targetUrl;
-      programFrameHost.appendChild(iframe);
-      programMount = created;
-    } else {
-      programMount.slot = active.slot;
-      applyIframeAudio(programMount.iframe, effectiveMuted, gainPct);
-    }
-
     renderProgramHud(active);
   }
 
@@ -382,11 +431,9 @@
 
     head.append(idWrap, badgesEl);
 
-    // Real-time multiview viewport
+    // Real-time multiview viewport placeholder (persistent live iframe floats over this box via #liveFeedStage)
     const viewport = document.createElement('div');
     viewport.className = 'slot-live-viewport';
-    const frameHost = document.createElement('div');
-    frameHost.className = 'slot-frame-host';
     const placeholderEl = document.createElement('div');
     placeholderEl.className = 'slot-live-placeholder';
     const clickLayer = document.createElement('button');
@@ -397,7 +444,7 @@
     clickHint.className = 'slot-click-hint';
     clickLayer.appendChild(clickHint);
     clickLayer.addEventListener('click', () => cutToSlot(slotNum));
-    viewport.append(frameHost, placeholderEl, clickLayer);
+    viewport.append(placeholderEl, clickLayer);
 
     // Editable Player IGN & Team Tag
     const identity = document.createElement('div');
@@ -478,7 +525,20 @@
       scheduleRender();
     });
 
-    miniBtns.append(copyPushBtn, copyViewBtn, genBtn, toggleFeedBtn);
+    const reloadFeedBtn = document.createElement('button');
+    reloadFeedBtn.type = 'button';
+    reloadFeedBtn.className = 'ghost';
+    reloadFeedBtn.title = 'Force-reload this VDO.Ninja feed';
+    reloadFeedBtn.textContent = '↻ Reload';
+    reloadFeedBtn.addEventListener('click', () => {
+      const slot = state?.slots?.find(s => s.slot === slotNum);
+      if (!slot || !slot.resolvedViewUrl) return;
+      unmountSlotFeed(slotNum);
+      pausedCardSlots.delete(slotNum);
+      scheduleRender();
+    });
+
+    miniBtns.append(copyPushBtn, copyViewBtn, genBtn, toggleFeedBtn, reloadFeedBtn);
     casterStrip.append(tokRow, miniBtns);
 
     // Audio Row
@@ -555,9 +615,9 @@
 
     const refs = {
       card, numEl, titleEl, livePill, transPill,
-      viewport, frameHost, placeholderEl, clickLayer, clickHint,
+      viewport, placeholderEl, clickLayer, clickHint,
       playerIn, teamIn,
-      tokLbl, tokVal, copyPushBtn, copyViewBtn, genBtn, toggleFeedBtn,
+      tokLbl, tokVal, copyPushBtn, copyViewBtn, genBtn, toggleFeedBtn, reloadFeedBtn,
       muteBtn, slider, pct,
       cutBtn, armBtn, setupBtn
     };
@@ -593,40 +653,29 @@
       if (document.activeElement !== r.playerIn) r.playerIn.value = slot.playerName || '';
       if (document.activeElement !== r.teamIn) r.teamIn.value = slot.teamAbbr || '';
 
-      // Reconcile per-card live multiview iframe (free iframe immediately if hidden/filtered/paused/disarmed)
-      const isNonMeshcastVdo = mode !== 'custom' && !slot.vdoMeshcast;
-      const heldByProgram = isLive && isNonMeshcastVdo;
+      // Mount one persistent iframe per armed slot — never reload on POV cut, team filter, or tab switch
       const isPaused = pausedCardSlots.has(slot.slot);
-      const shouldMountCard = Boolean(url) && !filteredOut && !document.hidden && multiviewEnabled && !isPaused && isArmed && !heldByProgram;
+      const shouldMount = Boolean(url) && isArmed && (isLive || (multiviewEnabled && !isPaused));
 
-      if (shouldMountCard) {
+      if (shouldMount) {
+        const entry = ensureSlotFeed(slot);
+        const aud = getFeedAudioState(slot);
+        applyIframeAudio(entry.iframe, aud.muted, aud.gain);
+      } else {
+        unmountSlotFeed(slot.slot);
+      }
+
+      if (isLive && shouldMount) {
+        r.placeholderEl.hidden = false;
+        r.placeholderEl.classList.add('is-onair-mirror');
+        r.placeholderEl.textContent = 'ON AIR IN MAIN PROGRAM ↑';
+      } else if (shouldMount) {
         r.placeholderEl.hidden = true;
         r.placeholderEl.classList.remove('is-onair-mirror');
-        const existing = cardMounts.get(slot.slot);
-        if (!existing || existing.url !== url) {
-          unmountCardFeed(slot.slot);
-          const iframe = document.createElement('iframe');
-          iframe.loading = 'lazy';
-          iframe.allow = 'autoplay; fullscreen';
-          iframe.setAttribute('referrerpolicy', 'no-referrer');
-          const created = { url, iframe, timer: 0 };
-          iframe.onload = () => {
-            applyIframeAudio(iframe, true, 0);
-            created.timer = setTimeout(() => applyIframeAudio(iframe, true, 0), 650);
-          };
-          iframe.src = url;
-          r.frameHost.appendChild(iframe);
-          cardMounts.set(slot.slot, created);
-        } else {
-          applyIframeAudio(existing.iframe, true, 0);
-        }
       } else {
-        unmountCardFeed(slot.slot);
         r.placeholderEl.hidden = false;
-        r.placeholderEl.classList.toggle('is-onair-mirror', heldByProgram);
-        if (heldByProgram) {
-          r.placeholderEl.textContent = 'ON AIR IN MAIN PROGRAM ↑';
-        } else if (!url) {
+        r.placeholderEl.classList.remove('is-onair-mirror');
+        if (!url) {
           r.placeholderEl.textContent = 'NO LINK — CLICK GENERATE';
         } else if (!isArmed) {
           r.placeholderEl.textContent = 'DISARMED';
@@ -653,6 +702,7 @@
       r.genBtn.textContent = slot.streamId ? 'New ID' : 'Generate';
       r.toggleFeedBtn.hidden = !url;
       r.toggleFeedBtn.textContent = isPaused ? 'Show Feed' : 'Hide Feed';
+      r.reloadFeedBtn.hidden = !url;
 
       // Audio controls
       r.muteBtn.className = 'audio-mute' + (slot.audioMuted ? ' is-muted' : '');
@@ -675,6 +725,7 @@
     rafPending = false;
     reconcileProgramMonitor();
     reconcileCards();
+    syncFeedPositions();
   }
 
   function scheduleRender() {
@@ -729,7 +780,14 @@
     ws.addEventListener('error', () => { try { ws.close(); } catch (_) {} });
   }
 
-  document.addEventListener('visibilitychange', scheduleRender);
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(scheduleLayout);
+    if (appEl) ro.observe(appEl);
+    ro.observe(programViewport);
+    ro.observe(povGrid);
+  }
+  window.addEventListener('resize', scheduleLayout);
+  document.addEventListener('fullscreenchange', scheduleLayout);
   window.addEventListener('beforeunload', unmountAllIframes);
 
   // Hotkeys: 1-9 = P1-P9, 0 = P10, Backspace = Off Air
@@ -799,16 +857,22 @@
     programAudioMuted = !programAudioMuted;
     const active = state?.activeSlot ? state.slots.find(s => s.slot === state.activeSlot) : null;
     toggleProgramAudioBtn.textContent = `Program Audio: ${programAudioMuted ? 'Muted' : 'ON'}`;
-    if (programMount?.iframe) {
-      applyIframeAudio(programMount.iframe, programAudioMuted || Boolean(active?.audioMuted), active?.audioGain ?? 100);
+    if (active) {
+      const entry = slotFeeds.get(active.slot);
+      if (entry?.iframe) {
+        const aud = getFeedAudioState(active);
+        applyIframeAudio(entry.iframe, aud.muted, aud.gain);
+      }
     }
   });
 
   fullscreenProgramBtn.addEventListener('click', () => {
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
-    } else if (programViewport.requestFullscreen) {
-      programViewport.requestFullscreen().catch(() => {});
+    } else {
+      const activeEntry = state?.activeSlot ? slotFeeds.get(state.activeSlot) : null;
+      const target = activeEntry ? activeEntry.box : programViewport;
+      if (target.requestFullscreen) target.requestFullscreen().catch(() => {});
     }
   });
 
