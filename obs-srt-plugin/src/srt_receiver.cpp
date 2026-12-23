@@ -185,15 +185,13 @@ std::string SrtReceiver::build_srt_url(const SrtReceiverConfig& cfg) const {
     const int port = std::clamp(cfg.port, 1024, 65535);
     const int latency_us = std::clamp(cfg.latency_ms, 10, 2000) * 1000;
 
-    // Use only standard FFmpeg libsrt URL options (extra/conflicting params cause EINVAL)
+    // Use only standard FFmpeg libsrt URL options (no listen_timeout: expiring it leaks the UDP socket
+    // on Windows with WSAEADDRINUSE/-10048). libsrt polls fmt_ctx->interrupt_callback while waiting in srt_accept().
     std::string url = "srt://" + host + ":" + std::to_string(port) +
                       "?mode=" + (cfg.mode == SrtMode::Listener ? "listener" : "caller") +
                       "&latency=" + std::to_string(latency_us) +
                       "&tlpktdrop=1";
 
-    if (cfg.mode == SrtMode::Listener) {
-        url += "&listen_timeout=5000000";
-    }
     if (!cfg.stream_id.empty()) {
         url += "&streamid=" + cfg.stream_id;
     }
@@ -269,7 +267,7 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
                 blog(LOG_WARNING, "[igloohub-srt] Listener/open error (%d: %s), retrying...", ret, errbuf);
             }
         }
-        avformat_free_context(fmt_ctx);
+        if (fmt_ctx) avformat_free_context(fmt_ctx);
         return false;
     }
 

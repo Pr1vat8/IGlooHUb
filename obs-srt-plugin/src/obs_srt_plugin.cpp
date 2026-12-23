@@ -1,3 +1,8 @@
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#endif
+
 #include <memory>
 #include <string>
 
@@ -24,8 +29,53 @@ constexpr const char* PROP_RESTART = "srt_restart_btn";
 
 struct SrtSourceContext {
     obs_source_t* source = nullptr;
+    int last_port = 9000;
     std::unique_ptr<igloo_srt::SrtReceiver> receiver;
 };
+
+std::string detect_lan_ipv4() {
+#ifdef _WIN32
+    char hostname[256] = {};
+    if (gethostname(hostname, sizeof(hostname) - 1) != 0) {
+        return "";
+    }
+    struct addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    struct addrinfo* res = nullptr;
+    if (getaddrinfo(hostname, nullptr, &hints, &res) != 0 || !res) {
+        return "";
+    }
+    std::string best_private;
+    std::string fallback_virtual;
+    std::string fallback_other;
+    for (struct addrinfo* p = res; p != nullptr; p = p->ai_next) {
+        if (p->ai_family != AF_INET || !p->ai_addr) continue;
+        char buf[INET_ADDRSTRLEN] = {};
+        const auto* sin = reinterpret_cast<const struct sockaddr_in*>(p->ai_addr);
+        if (!inet_ntop(AF_INET, &sin->sin_addr, buf, sizeof(buf))) continue;
+        std::string ip(buf);
+        if (ip.rfind("127.", 0) == 0 || ip.rfind("169.254.", 0) == 0) continue;
+
+        const bool is_virtual = (ip.rfind("192.168.56.", 0) == 0 || ip.rfind("192.168.64.", 0) == 0);
+        const bool is_rfc1918 = (ip.rfind("192.168.", 0) == 0 || ip.rfind("10.", 0) == 0 ||
+                                 (ip.rfind("172.", 0) == 0));
+        if (is_rfc1918 && !is_virtual) {
+            if (best_private.empty()) best_private = ip;
+        } else if (is_virtual) {
+            if (fallback_virtual.empty()) fallback_virtual = ip;
+        } else if (fallback_other.empty()) {
+            fallback_other = ip;
+        }
+    }
+    freeaddrinfo(res);
+    if (!best_private.empty()) return best_private;
+    if (!fallback_other.empty()) return fallback_other;
+    return fallback_virtual;
+#else
+    return "";
+#endif
+}
 
 igloo_srt::SrtReceiverConfig read_config(obs_data_t* settings) {
     igloo_srt::SrtReceiverConfig cfg;
@@ -76,8 +126,15 @@ bool on_restart_clicked(obs_properties_t*, obs_property_t*, void* data) {
     return false;
 }
 
-obs_properties_t* srt_source_properties(void*) {
+obs_properties_t* srt_source_properties(void* data) {
     obs_properties_t* props = obs_properties_create();
+    const auto* ctx = static_cast<const SrtSourceContext*>(data);
+    const int hint_port = (ctx && ctx->last_port >= 1024 && ctx->last_port <= 65535) ? ctx->last_port : 9000;
+    const std::string lan_ip = detect_lan_ipv4();
+    const std::string phone_hint = lan_ip.empty()
+        ? ("IglooCaster Phone SRT URL: srt://<PC-IP>:" + std::to_string(hint_port))
+        : ("IglooCaster Phone SRT URL: srt://" + lan_ip + ":" + std::to_string(hint_port));
+    obs_properties_add_text(props, "srt_phone_hint", phone_hint.c_str(), OBS_TEXT_INFO);
 
     obs_property_t* mode = obs_properties_add_list(
         props, PROP_MODE, "SRT Mode",
@@ -111,6 +168,7 @@ void* srt_source_create(obs_data_t* settings, obs_source_t* source) {
     auto* ctx = new SrtSourceContext();
     ctx->source = source;
     const igloo_srt::SrtReceiverConfig cfg = read_config(settings);
+    ctx->last_port = cfg.port;
     obs_source_set_async_unbuffered(ctx->source, cfg.smooth_buffer_ms == 0);
     ctx->receiver = std::make_unique<igloo_srt::SrtReceiver>(source);
     ctx->receiver->start(cfg);
@@ -130,6 +188,7 @@ void srt_source_update(void* data, obs_data_t* settings) {
     auto* ctx = static_cast<SrtSourceContext*>(data);
     if (!ctx || !ctx->receiver) return;
     const igloo_srt::SrtReceiverConfig cfg = read_config(settings);
+    ctx->last_port = cfg.port;
     obs_source_set_async_unbuffered(ctx->source, cfg.smooth_buffer_ms == 0);
     ctx->receiver->start(cfg);
 }
