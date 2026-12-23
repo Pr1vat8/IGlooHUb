@@ -96,6 +96,7 @@ export function buildPlayerPushUrl(slot, roomName, roomPassword = '') {
   } else {
     params.push('quality=0', 'stereo=1');
   }
+  if (slot.vdoMeshcast) params.push('meshcast');
   return `https://vdo.ninja/?${params.join('&')}`;
 }
 
@@ -217,13 +218,21 @@ export function createPlayerPovHub({ loadState, saveState } = {}) {
   function snapshot() {
     const rn = ensureRoomName();
     let viewersConnected = 0;
+    let dashboardsConnected = 0;
     for (const p of peers.values()) {
       if (p.role === 'viewer') viewersConnected++;
+      else if (p.role === 'dashboard') dashboardsConnected++;
     }
     let armedStreams = 0;
+    let nonCustomCount = 0;
+    let meshcastCount = 0;
     const decoratedSlots = slots.map((s) => {
       const d = decorateSlot(s);
       if (d.armed && d.resolvedViewUrl) armedStreams++;
+      if (d.captureMode !== 'custom') {
+        nonCustomCount++;
+        if (d.vdoMeshcast) meshcastCount++;
+      }
       return d;
     });
     return {
@@ -237,6 +246,8 @@ export function createPlayerPovHub({ loadState, saveState } = {}) {
       showHud,
       standbyPool,
       viewersConnected,
+      dashboardsConnected,
+      allMeshcast: nonCustomCount > 0 && meshcastCount === nonCustomCount,
       armedStreams,
       slots: decoratedSlots
     };
@@ -336,7 +347,7 @@ export function createPlayerPovHub({ loadState, saveState } = {}) {
     const peer = { id, role: cleanRole, send };
     peers.set(id, peer);
     sendTo(peer, { type: 'player_pov_init', role: cleanRole, state: snapshot() });
-    if (cleanRole === 'viewer') broadcastState();
+    broadcastState();
     return peer;
   }
 
@@ -344,7 +355,7 @@ export function createPlayerPovHub({ loadState, saveState } = {}) {
     const peer = peers.get(id);
     if (!peer) return;
     peers.delete(id);
-    if (peer.role === 'viewer') broadcastState();
+    broadcastState();
   }
 
   async function setActive(slotNum) {
@@ -529,6 +540,16 @@ export function createPlayerPovHub({ loadState, saveState } = {}) {
         broadcastState();
         await persist();
         return { state: snapshot() };
+      }
+
+      case 'playerPovSetAllMeshcast': {
+        const enabled = Boolean(payload.enabled);
+        for (const s of slots) {
+          if (s.captureMode !== 'custom') s.vdoMeshcast = enabled;
+        }
+        broadcastState();
+        await persist();
+        return { enabled, allMeshcast: enabled, state: snapshot() };
       }
 
       case 'playerPovApplyRoster': {

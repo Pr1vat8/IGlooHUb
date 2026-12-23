@@ -763,6 +763,25 @@
     }
   });
 
+  const logoutAllDevicesBtn = document.getElementById('logoutAllDevicesBtn');
+  if (logoutAllDevicesBtn) {
+    logoutAllDevicesBtn.addEventListener('click', async () => {
+      const ok = await window.iglooUI.confirm({
+        title: 'Sign out all devices?',
+        message: 'Every browser and device currently signed in with this username will be logged out.',
+        confirmText: 'Sign Out All',
+        danger: true
+      });
+      if (!ok) return;
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ allDevices: true })
+      }).catch(() => {});
+      location.href = '/login.html';
+    });
+  }
+
   function renderUserCard() {
     if (!currentUser) return;
     const name = currentUser.displayName || currentUser.username;

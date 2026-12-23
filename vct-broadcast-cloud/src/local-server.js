@@ -378,14 +378,23 @@ export async function createIglooServer(options = {}) {
       }
 
       if (pathname === '/api/auth/logout' && req.method === 'POST') {
+        const body = await readBody(req, 16 * 1024).catch(() => ({}));
         const user = await auth.authenticateHeaders(req.headers);
-        if (user && !user.viaKey) await auth.revokeSessions(user);
+        if (user && !user.viaKey) {
+          if (body?.allDevices === true || !user.sid) {
+            await auth.revokeSessions(user);
+          } else {
+            auth.revokeSingleSession(user.sid, user.sessionExp);
+          }
+        }
         return sendJson(res, 200, { ok: true }, { 'set-cookie': clearSessionCookie() });
       }
 
       if (pathname === '/api/auth/me') {
         const user = await auth.authenticateHeaders(req.headers, keyParam);
-        return sendJson(res, 200, { authenticated: Boolean(user), user: user || null });
+        if (!user) return sendJson(res, 200, { authenticated: false, user: null });
+        const { sid: _sid, sessionExp: _exp, ...publicUser } = user;
+        return sendJson(res, 200, { authenticated: true, user: publicUser });
       }
 
       if (pathname === '/api/auth/profile' && req.method === 'POST') {

@@ -5,7 +5,12 @@
   const programBadge = document.getElementById('programBadge');
   const programLabel = document.getElementById('programLabel');
   const armedBadge = document.getElementById('armedBadge');
+  const operatorsBadge = document.getElementById('operatorsBadge');
   const obsBadge = document.getElementById('obsBadge');
+  const toggleAllMeshcastBtn = document.getElementById('toggleAllMeshcastBtn');
+  const multiUserBanner = document.getElementById('multiUserBanner');
+  const multiUserText = document.getElementById('multiUserText');
+  const bannerEnableMeshcastBtn = document.getElementById('bannerEnableMeshcastBtn');
   const roomConfigBtn = document.getElementById('roomConfigBtn');
   const toggleProgramAudioBtn = document.getElementById('toggleProgramAudioBtn');
   const fullscreenProgramBtn = document.getElementById('fullscreenProgramBtn');
@@ -107,7 +112,7 @@
     return `https://vdo.ninja/?${parts.join('&')}`;
   }
 
-  function previewPushUrl(mode, streamId, roomName, password, label) {
+  function previewPushUrl(mode, streamId, roomName, password, label, meshcast = false) {
     if (mode === 'custom') return '';
     const id = String(streamId || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '');
     const room = String(roomName || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
@@ -120,6 +125,7 @@
     if (mode === 'screen') parts.push('screenshare', 'quality=0', 'stereo=1', 'autostart');
     else if (mode === 'webcam') parts.push('webcam', 'quality=1', 'noaudio');
     else parts.push('quality=0', 'stereo=1');
+    if (meshcast) parts.push('meshcast');
     return `https://vdo.ninja/?${parts.join('&')}`;
   }
 
@@ -279,7 +285,7 @@
     const slot = editingSlotNum ? state?.slots?.find(s => s.slot === editingSlotNum) : null;
     const room = state?.roomName || '';
     const pw = state?.roomPassword || '';
-    const pushUrl = previewPushUrl(mode, modalStreamId.value, room, pw, slot?.playerName || slot?.label || '');
+    const pushUrl = previewPushUrl(mode, modalStreamId.value, room, pw, slot?.playerName || slot?.label || '', modalVdoMeshcast.checked);
     const viewUrl = previewViewUrl(
       mode,
       modalStreamId.value,
@@ -343,9 +349,22 @@
     armedBadge.textContent = `${armedCount} / ${state?.slotCount || 10} Armed`;
     armedBadge.className = 'ig-badge ' + (armedCount > 0 ? 'ig-badge-ok' : '');
 
+    const opsCount = state?.dashboardsConnected || 1;
+    operatorsBadge.textContent = `Operators: ${opsCount}`;
+    operatorsBadge.className = 'ig-badge ' + (opsCount > 1 ? 'ig-badge-warn' : '');
+
     const totalObs = state?.viewersConnected || 0;
     obsBadge.textContent = totalObs > 0 ? `OBS Receivers: Live (${totalObs})` : 'OBS Overlay: Waiting';
     obsBadge.className = 'ig-badge ' + (totalObs > 0 ? 'ig-badge-ok' : 'ig-badge-warn');
+
+    const allMesh = Boolean(state?.allMeshcast);
+    toggleAllMeshcastBtn.textContent = `Multi-Viewer Meshcast: ${allMesh ? 'ON' : 'OFF'}`;
+
+    const showMultiBanner = !allMesh && (opsCount > 1 || totalObs > 0);
+    multiUserBanner.hidden = !showMultiBanner;
+    if (showMultiBanner) {
+      multiUserText.textContent = `${opsCount} operator(s) / ${totalObs} OBS receiver(s) connected. Enable Meshcast Relay so each player only uploads 1 stream and every operator + OBS can watch simultaneously.`;
+    }
 
     roomConfigBtn.textContent = state?.roomName ? `Room: ${state.roomName}` : 'Room: —';
     toggleProgramAudioBtn.textContent = `Program Audio: ${programAudioMuted ? 'Muted' : 'ON'}`;
@@ -873,6 +892,29 @@
       const activeEntry = state?.activeSlot ? slotFeeds.get(state.activeSlot) : null;
       const target = activeEntry ? activeEntry.box : programViewport;
       if (target.requestFullscreen) target.requestFullscreen().catch(() => {});
+    }
+  });
+
+  toggleAllMeshcastBtn.addEventListener('click', async () => {
+    try {
+      const next = !Boolean(state?.allMeshcast);
+      await apiRpc('playerPovSetAllMeshcast', { enabled: next });
+      window.iglooUI.toast(
+        next ? 'Enabled Meshcast relay on all player push & view links (resend updated links to players).' : 'Disabled Meshcast relay on player slots.',
+        'ok',
+        3400
+      );
+    } catch (err) {
+      window.iglooUI.toast(err.message, 'error');
+    }
+  });
+
+  bannerEnableMeshcastBtn.addEventListener('click', async () => {
+    try {
+      await apiRpc('playerPovSetAllMeshcast', { enabled: true });
+      window.iglooUI.toast('Multi-Viewer Meshcast enabled on all player slots!', 'ok', 3200);
+    } catch (err) {
+      window.iglooUI.toast(err.message, 'error');
     }
   });
 

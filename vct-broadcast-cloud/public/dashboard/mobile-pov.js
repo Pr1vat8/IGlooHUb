@@ -5,7 +5,13 @@
   const programBadge = document.getElementById('programBadge');
   const programLabel = document.getElementById('programLabel');
   const armedBadge = document.getElementById('armedBadge');
+  const operatorsBadge = document.getElementById('operatorsBadge');
   const obsBadge = document.getElementById('obsBadge');
+  const videoLockBtn = document.getElementById('videoLockBtn');
+  const multiUserBanner = document.getElementById('multiUserBanner');
+  const multiUserText = document.getElementById('multiUserText');
+  const bannerClaimVideoBtn = document.getElementById('bannerClaimVideoBtn');
+  const bannerReleaseVideoBtn = document.getElementById('bannerReleaseVideoBtn');
   const toggleProgramAudioBtn = document.getElementById('toggleProgramAudioBtn');
   const fullscreenProgramBtn = document.getElementById('fullscreenProgramBtn');
   const toggleMultiviewBtn = document.getElementById('toggleMultiviewBtn');
@@ -44,6 +50,7 @@
 
   let state = null;
   let mobileKey = '';
+  let myPeerId = '';
   let editingSlotNum = null;
   let multiviewEnabled = true;
   let programAudioMuted = true;
@@ -299,6 +306,22 @@
     pairModal.hidden = false;
   }
 
+  function isDirectWhipSlot(slot) {
+    return (slot?.ingestMode || 'whip') === 'whip' && !slot?.vdoMeshcast;
+  }
+
+  function hasVideoLease() {
+    if (!state?.videoOwnerId) return false;
+    if (!myPeerId) return false;
+    return state.videoOwnerId === myPeerId;
+  }
+
+  function sendWsControl(type) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try { ws.send(JSON.stringify({ type })); } catch (_) {}
+    }
+  }
+
   function renderProgramBar(active) {
     programStage.classList.toggle('has-live', Boolean(active));
     programBadge.classList.toggle('active', Boolean(active));
@@ -317,11 +340,34 @@
       : `${armedCount} / ${state?.slotCount || 8} Armed`;
     armedBadge.className = 'ig-badge ' + ((armedCount + p1Count) > 0 ? 'ig-badge-ok' : '');
 
+    const opsCount = state?.dashboardsConnected || 1;
+    operatorsBadge.textContent = `Operators: ${opsCount}`;
+    operatorsBadge.className = 'ig-badge ' + (opsCount > 1 ? 'ig-badge-warn' : '');
+
     const totalObs = (state?.viewersConnected || 0) + (state?.obsConnected || 0);
     obsBadge.textContent = totalObs > 0
       ? `OBS Receivers: Live (${totalObs})`
       : 'OBS Overlay: Waiting';
     obsBadge.className = 'ig-badge ' + (totalObs > 0 ? 'ig-badge-ok' : 'ig-badge-warn');
+
+    const leaseActive = hasVideoLease();
+    videoLockBtn.textContent = leaseActive ? 'WHIP Video: Active' : 'WHIP Video: Control-Only';
+
+    const hasDirectWhipArmed = Array.isArray(state?.slots)
+      && state.slots.some(s => s.armed !== false && Boolean(s.resolvedEmbedUrl) && isDirectWhipSlot(s));
+    const showMultiBanner = hasDirectWhipArmed && (opsCount > 1 || (state?.viewersConnected || 0) > 0);
+    multiUserBanner.hidden = !showMultiBanner;
+    if (showMultiBanner) {
+      if ((state?.viewersConnected || 0) > 0 && !leaseActive) {
+        multiUserText.textContent = `OBS Overlay is connected and holds direct whip.vdo.ninja feeds so they don't drop. You are in Control-Only Mode (0ms cuts still work). Switch to Meshcast/WHEP for unlimited simultaneous viewers.`;
+      } else if (!leaseActive) {
+        multiUserText.textContent = `${opsCount} operators are open. Another operator currently holds direct whip.vdo.ninja video so streams stay stable. You can cut POVs in Control-Only Mode or claim video here.`;
+      } else {
+        multiUserText.textContent = `${opsCount} operator(s) / ${state?.viewersConnected || 0} OBS viewer(s) connected. This tab holds the 1-to-1 whip.vdo.ninja video feed. Use Meshcast/WHEP for multi-viewer playback.`;
+      }
+      bannerClaimVideoBtn.hidden = leaseActive;
+      bannerReleaseVideoBtn.hidden = !leaseActive;
+    }
 
     toggleProgramAudioBtn.textContent = `Program Audio: ${programAudioMuted ? 'Muted' : 'ON'}`;
     toggleMultiviewBtn.textContent = `Live Multiview: ${multiviewEnabled ? 'ON' : 'OFF'}`;
@@ -357,12 +403,17 @@
     renderProgramBar(active);
 
     const targetUrl = active?.resolvedEmbedUrl ? String(active.resolvedEmbedUrl) : '';
-    if (!targetUrl) {
+    const blockedByLease = Boolean(active && isDirectWhipSlot(active) && !hasVideoLease());
+    if (!targetUrl || blockedByLease) {
       programStandby.hidden = false;
       if (!active) {
         programStandbyPill.textContent = 'PROGRAM STANDBY';
         programStandbyTitle.textContent = 'OFF AIR';
         programStandbySub.textContent = 'Click any live player feed below or press keys 1–8 to cut straight to Program.';
+      } else if (blockedByLease) {
+        programStandbyPill.textContent = `POV 0${active.slot} · CONTROL-ONLY MODE`;
+        programStandbyTitle.textContent = `${active.playerName || active.label} (Active ON AIR)`;
+        programStandbySub.textContent = 'OBS or another operator currently holds this 1-to-1 whip.vdo.ninja feed. You can still switch POVs live or click "Watch Video Here".';
       } else if ((active.ingestMode || 'whip') === 'p1') {
         programStandbyPill.textContent = `POV 0${active.slot} · NATIVE P1`;
         programStandbyTitle.textContent = `${active.playerName || active.label} (OBS Native Feed)`;
@@ -656,9 +707,11 @@
       if (document.activeElement !== r.playerIn) r.playerIn.value = slot.playerName || '';
       if (document.activeElement !== r.teamIn) r.teamIn.value = slot.teamAbbr || '';
 
-      // Mount one persistent iframe per armed slot — never reload on POV cut or tab switch
+      // Mount one persistent iframe per armed slot — never reload on POV cut or tab switch.
+      // For 1-to-1 non-Meshcast whip.vdo.ninja slots, only the single videoOwner tab mounts video so multiple users never steal the feed.
       const isPaused = pausedCardSlots.has(slot.slot);
-      const shouldMount = Boolean(url) && isArmed && (isLive || (multiviewEnabled && !isPaused));
+      const blockedByLease = isDirectWhipSlot(slot) && !hasVideoLease();
+      const shouldMount = Boolean(url) && isArmed && !blockedByLease && (isLive || (multiviewEnabled && !isPaused));
 
       if (shouldMount) {
         const entry = ensureSlotFeed(slot);
@@ -678,7 +731,9 @@
       } else {
         r.placeholderEl.hidden = false;
         r.placeholderEl.classList.remove('is-onair-mirror');
-        if (mode === 'p1') {
+        if (blockedByLease && url && isArmed) {
+          r.placeholderEl.textContent = 'CONTROL-ONLY (OBS / OTHER OPERATOR HAS VIDEO)';
+        } else if (mode === 'p1') {
           r.placeholderEl.textContent = 'NATIVE P1 FEED (OBS ONLY)';
         } else if (!url) {
           r.placeholderEl.textContent = 'NO FEED — CLICK SETUP';
@@ -794,6 +849,9 @@
     ws.addEventListener('message', (event) => {
       try {
         const msg = JSON.parse(event.data);
+        if (msg.type === 'mobile_init' && msg.peerId) {
+          myPeerId = msg.peerId;
+        }
         if ((msg.type === 'mobile_init' || msg.type === 'mobile_state') && msg.state) {
           state = msg.state;
           scheduleRender();
@@ -869,6 +927,12 @@
       target.requestFullscreen?.().catch(() => {});
     }
   });
+
+  videoLockBtn.addEventListener('click', () => {
+    sendWsControl(hasVideoLease() ? 'release_video' : 'claim_video');
+  });
+  bannerClaimVideoBtn.addEventListener('click', () => sendWsControl('claim_video'));
+  bannerReleaseVideoBtn.addEventListener('click', () => sendWsControl('release_video'));
 
   toggleMultiviewBtn.addEventListener('click', () => {
     multiviewEnabled = !multiviewEnabled;

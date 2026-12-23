@@ -6,7 +6,7 @@
   <title>Mobile POV Switcher (IglooCaster WHIP) — IglooHub</title>
   <link rel="stylesheet" href="/css/igloo.css?v=8">
   <link rel="stylesheet" href="shared.css?v=8">
-  <link rel="stylesheet" href="mobile-pov.css?v=10">
+  <link rel="stylesheet" href="mobile-pov.css?v=11">
 </head>
 <body>
   <div class="app">
@@ -22,6 +22,14 @@
       </div>
     </div>
 
+    <div class="multi-user-banner" id="multiUserBanner" hidden>
+      <div class="multi-user-text" id="multiUserText"></div>
+      <div class="multi-user-actions">
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="bannerClaimVideoBtn">Watch Video Here</button>
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="bannerReleaseVideoBtn">Control-Only Mode</button>
+      </div>
+    </div>
+
     <!-- Main ON AIR Program Monitor -->
     <section class="program-stage" id="programStage">
       <div class="program-stage-head" id="programBar">
@@ -31,7 +39,9 @@
         </div>
         <div class="pov-metrics">
           <span class="ig-badge" id="armedBadge">0 Armed</span>
+          <span class="ig-badge" id="operatorsBadge">Operators: 1</span>
           <span class="ig-badge" id="obsBadge">OBS Overlay: Waiting</span>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="videoLockBtn" title="Only one viewer can claim a direct non-Meshcast whip.vdo.ninja stream at a time">WHIP Video: Active</button>
           <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleProgramAudioBtn" title="Mute or unmute Main ON AIR Program preview audio in this browser">Program Audio: Muted</button>
           <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="fullscreenProgramBtn" title="Toggle fullscreen on the Main ON AIR Program monitor">Fullscreen</button>
           <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleMultiviewBtn" title="Show or hide live real-time video feeds inside all 8 player cards below">Live Multiview: ON</button>
@@ -130,6 +140,7 @@
         <label class="ig-field">Custom WebRTC / WHEP / Meshcast / MediaMTX Embed URL
           <input id="modalCustomEmbedUrl" class="ig-input mono-input" placeholder="https://app.meshcast.io/watch/... or https://media.example.com/pov1">
         </label>
+        <p class="ig-muted mt-sm" style="font-size:11.5px;">Tip: Meshcast.io Watch/WHEP URLs support unlimited simultaneous crew viewers + OBS without dropping.</p>
         <div class="check-row mt-sm">
           <label><input type="checkbox" id="modalEmbedArmed" checked> Armed in OBS 0ms Switcher</label>
         </div>
@@ -168,6 +179,6 @@
 
   <script src="/js/igloo-ui.js?v=8"></script>
   <script src="/js/broadcast-client.js?v=8"></script>
-  <script src="mobile-pov.js?v=10"></script>
+  <script src="mobile-pov.js?v=11"></script>
 </body>
 </html>

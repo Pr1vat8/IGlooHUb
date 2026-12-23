@@ -6,7 +6,7 @@
   <title>Player POV Switcher (VDO.Ninja) — IglooHub</title>
   <link rel="stylesheet" href="/css/igloo.css?v=8">
   <link rel="stylesheet" href="shared.css?v=8">
-  <link rel="stylesheet" href="player-pov.css?v=4">
+  <link rel="stylesheet" href="player-pov.css?v=5">
 </head>
 <body>
   <div class="app">
@@ -25,6 +25,13 @@
       </div>
     </div>
 
+    <div class="multi-user-banner" id="multiUserBanner" hidden>
+      <div class="multi-user-text" id="multiUserText"></div>
+      <div class="multi-user-actions">
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="bannerEnableMeshcastBtn">Enable Multi-Viewer (Meshcast)</button>
+      </div>
+    </div>
+
     <!-- Main ON AIR Program Monitor -->
     <section class="program-stage" id="programStage">
       <div class="program-stage-head" id="programBar">
@@ -34,7 +41,9 @@
         </div>
         <div class="pov-metrics">
           <span class="ig-badge" id="armedBadge">0 Armed</span>
+          <span class="ig-badge" id="operatorsBadge">Operators: 1</span>
           <span class="ig-badge" id="obsBadge">OBS Overlay: Waiting</span>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleAllMeshcastBtn" title="Route all VDO.Ninja player streams through Meshcast relay so multiple operators + OBS can watch simultaneously without overloading players">Multi-Viewer Meshcast: OFF</button>
           <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="roomConfigBtn" title="Configure VDO.Ninja room name and optional password">Room: —</button>
           <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleProgramAudioBtn" title="Mute or unmute Main ON AIR Program preview audio in this browser">Program Audio: Muted</button>
           <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="fullscreenProgramBtn" title="Toggle fullscreen on the Main ON AIR Program monitor">Fullscreen</button>
@@ -204,6 +213,6 @@
 
   <script src="/js/igloo-ui.js?v=8"></script>
   <script src="/js/broadcast-client.js?v=8"></script>
-  <script src="player-pov.js?v=4"></script>
+  <script src="player-pov.js?v=5"></script>
 </body>
 </html>

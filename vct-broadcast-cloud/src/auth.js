@@ -36,7 +36,7 @@ const ROLE_ALLOWED_RPCS = {
     'mobileSetActivePov', 'mobileSetAudio', 'mobileRequestKeyframe', 'mobileClearSlot',
     'playerPovGetState', 'playerPovUpdateSlot', 'playerPovGenerateSlot', 'playerPovGenerateAll',
     'playerPovSetConfig', 'playerPovSetActive', 'playerPovSetAudio', 'playerPovClearSlot',
-    'playerPovImportRoster'
+    'playerPovImportRoster', 'playerPovSetAllMeshcast'
   ]),
   data_manager: new Set([
     'listCustomFonts', 'listGameProfiles', 'setActiveGame', 'saveGameProfile',
@@ -187,6 +187,7 @@ export async function createSessionToken(user, secret) {
     r: user.role || 'manager',
     w: user.workspaceId || user.username.toLowerCase(),
     v: Number(user.sessionVersion) || 0,
+    sid: randomHex(8),
     exp: Date.now() + TOKEN_TTL_MS
   };
   const encoded = toBase64Url(JSON.stringify(payload));
@@ -203,7 +204,14 @@ export async function verifySessionToken(token, secret) {
   try {
     const payload = JSON.parse(fromBase64Url(encoded));
     if (!payload || !payload.u || Number(payload.exp) < Date.now()) return null;
-    return { username: payload.u, role: payload.r || 'controller', workspaceId: payload.w || payload.u.toLowerCase(), sessionVersion: Number(payload.v) || 0 };
+    return {
+      username: payload.u,
+      role: payload.r || 'controller',
+      workspaceId: payload.w || payload.u.toLowerCase(),
+      sessionVersion: Number(payload.v) || 0,
+      sid: typeof payload.sid === 'string' ? payload.sid : '',
+      exp: Number(payload.exp) || 0
+    };
   } catch (_) {
     return null;
   }
@@ -263,6 +271,7 @@ export function createLoginLimiter({ maxFailures = 5, windowMs = 15 * 60 * 1000 
 export function createAccountManager({ defaultUser = 'admin', adminPassword = '', secret, loadAccounts, saveAccounts, onGeneratedAdminPassword } = {}) {
   if (!secret) throw new Error('AUTH_SECRET is required. Set it as a secret (wrangler secret put AUTH_SECRET) or environment variable.');
   const accounts = new Map();
+  const revokedSids = new Map(); // sid -> expiresAt (bounded to 500 entries)
   const adminKey = String(defaultUser || 'admin').toLowerCase();
 
   function ownerOf(acc) {
@@ -404,10 +413,11 @@ export function createAccountManager({ defaultUser = 'admin', adminPassword = ''
   async function accountFromToken(token) {
     const tokenUser = await verifySessionToken(token, secret);
     if (!tokenUser) return null;
+    if (tokenUser.sid && revokedSids.has(tokenUser.sid)) return null; // single-session logout
     const acc = accounts.get(tokenUser.username.toLowerCase());
     if (!acc) return null;
     if ((acc.sessionVersion || 0) !== tokenUser.sessionVersion) return null; // revoked
-    return toPublicAccount(acc);
+    return { ...toPublicAccount(acc), sid: tokenUser.sid || '', sessionExp: tokenUser.exp || 0 };
   }
 
   async function authenticateHeaders(headers = {}, keyParam = '') {
@@ -522,6 +532,19 @@ export function createAccountManager({ defaultUser = 'admin', adminPassword = ''
     return { user: toPublicAccount(acc), sessionVersion: acc.sessionVersion || 0, revoked };
   }
 
+  /** Signs out a single browser session token without kicking out other devices on the same login. */
+  function revokeSingleSession(sid, exp = 0) {
+    if (!sid) return;
+    const now = Date.now();
+    for (const [k, expiresAt] of revokedSids.entries()) {
+      if (expiresAt <= now) revokedSids.delete(k);
+    }
+    revokedSids.set(sid, Number(exp) > now ? Number(exp) : now + TOKEN_TTL_MS);
+    while (revokedSids.size > 500) {
+      revokedSids.delete(revokedSids.keys().next().value);
+    }
+  }
+
   /** Signs the user out everywhere by bumping their session version. */
   async function revokeSessions(requester) {
     await ensureInitialized();
@@ -576,6 +599,7 @@ export function createAccountManager({ defaultUser = 'admin', adminPassword = ''
     listAccounts,
     upsertAccount,
     updateProfile,
+    revokeSingleSession,
     revokeSessions,
     regenerateKeys,
     removeAccount

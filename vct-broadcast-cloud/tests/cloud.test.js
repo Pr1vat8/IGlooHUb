@@ -257,10 +257,19 @@ async function runTests() {
     assert.ok(mgrCState.teamLibrary.some(t => t.id === 'studio_b_team'), 'Imported workspace must contain backed-up team');
     assert.equal((await fetch(`${baseUrl}/asset-library/${logoPath}`, { headers: { cookie: mgrC.cookie } })).status, 200, 'Imported workspace must serve restored logo asset');
 
-    // 11. Session revocation on logout & login rate limiting
+    // 11. Per-session logout (doesn't kick out other operators on same username), all-devices logout & login rate limiting
+    const sbCtrl2 = await login(baseUrl, 'sb_ctrl', 'ControlPass123!');
     const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, { method: 'POST', headers: { cookie: sbCtrl.cookie } });
     assert.equal(logoutRes.status, 200);
-    assert.equal((await fetch(`${baseUrl}/api/state`, { headers: { cookie: sbCtrl.cookie } })).status, 401, 'Old session token must be revoked after logout');
+    assert.equal((await fetch(`${baseUrl}/api/state`, { headers: { cookie: sbCtrl.cookie } })).status, 401, 'Logged-out session token must return 401');
+    assert.equal((await fetch(`${baseUrl}/api/state`, { headers: { cookie: sbCtrl2.cookie } })).status, 200, 'Second session on same login must remain active');
+    const logoutAllRes = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: sbCtrl2.cookie },
+      body: JSON.stringify({ allDevices: true })
+    });
+    assert.equal(logoutAllRes.status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/state`, { headers: { cookie: sbCtrl2.cookie } })).status, 401, 'All-devices logout must revoke session');
 
     for (let i = 0; i < 5; i++) {
       const bad = await fetch(`${baseUrl}/api/auth/login`, {
@@ -324,6 +333,7 @@ async function runTests() {
     const mobileState = (await (await fetch(`${baseUrl}/api/mobile/state`, { headers: { cookie: mgr.cookie } })).json()).state;
     assert.equal(mobileState.slotCount, 8);
     assert.equal(mobileState.activeSlot, 3);
+    assert.equal(typeof mobileState.dashboardsConnected, 'number', 'Mobile state must expose dashboardsConnected');
     assert.equal(mobileState.slots[2].transport, 'usb');
     assert.equal(mobileState.slots[2].bitrateKbps, 38000);
     assert.equal(mobileState.slots[2].gameAudioGain, 120);
@@ -459,6 +469,22 @@ async function runTests() {
     assert.equal(ppAfter.slots[5].audioGain, 115);
     assert.equal(ppAfter.slots[5].audioMuted, true);
     assert.ok(ppAfter.slots[0].teamAbbr || ppAfter.slots[5].teamAbbr, 'Import roster should populate team tags');
+
+    // Bulk enable Meshcast relay for multi-viewer Player POV support
+    const meshAllRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'playerPovSetAllMeshcast', payload: { enabled: true } })
+    });
+    assert.equal(meshAllRes.status, 200);
+    const meshAllState = (await meshAllRes.json()).result.state;
+    assert.equal(meshAllState.allMeshcast, true);
+    assert.equal(typeof meshAllState.dashboardsConnected, 'number', 'Player POV state must expose dashboardsConnected');
+    for (const s of meshAllState.slots) {
+      if (s.captureMode === 'custom') continue;
+      assert.ok(s.resolvedPushUrl.includes('&meshcast'), `Slot ${s.slot} push URL must include &meshcast`);
+      assert.ok(s.resolvedViewUrl.includes('&meshcast'), `Slot ${s.slot} view URL must include &meshcast`);
+    }
 
     // RBAC on dashboard page & OBS overlay CSP
     assert.equal((await fetch(`${baseUrl}/dashboard/player-pov.html`, { headers: { cookie: sbEditor.cookie } })).status, 403);

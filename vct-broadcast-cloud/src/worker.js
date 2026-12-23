@@ -223,9 +223,14 @@ export class BroadcastHubDO {
     }
 
     if (pathname === '/api/auth/logout' && request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
       const user = await this.auth.authenticateHeaders(request.headers);
       if (user && !user.viaKey) {
-        await this.auth.revokeSessions(user);
+        if (body?.allDevices === true || !user.sid) {
+          await this.auth.revokeSessions(user);
+        } else {
+          this.auth.revokeSingleSession(user.sid, user.sessionExp);
+        }
       }
       return jsonResponse({ ok: true }, 200, { 'set-cookie': clearSessionCookie({ secure: secureCookie }) });
     }
@@ -233,7 +238,9 @@ export class BroadcastHubDO {
     if (pathname === '/api/auth/me') {
       const keyParam = url.searchParams.get('key') || '';
       const user = await this.auth.authenticateHeaders(request.headers, keyParam);
-      return jsonResponse({ authenticated: Boolean(user), user: user || null });
+      if (!user) return jsonResponse({ authenticated: false, user: null });
+      const { sid: _sid, sessionExp: _exp, ...publicUser } = user;
+      return jsonResponse({ authenticated: true, user: publicUser });
     }
 
     if (pathname === '/api/auth/profile' && request.method === 'POST') {

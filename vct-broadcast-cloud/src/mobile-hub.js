@@ -144,6 +144,26 @@ export function createMobileHub({ loadState, saveState } = {}) {
 
   // id -> { id, role: 'phone' | 'obs' | 'viewer' | 'dashboard', slot: number, send: (str) => void }
   const peers = new Map();
+  let videoOwnerId = null; // Single dashboard peer holding the 1-to-1 whip.vdo.ninja viewer lease
+
+  function reconcileVideoOwner() {
+    if (videoOwnerId) {
+      const owner = peers.get(videoOwnerId);
+      if (!owner || owner.role !== 'dashboard') videoOwnerId = null;
+    }
+    let obsViewers = 0;
+    for (const p of peers.values()) {
+      if (p.role === 'viewer') obsViewers++;
+    }
+    if (!videoOwnerId && obsViewers === 0) {
+      for (const p of peers.values()) {
+        if (p.role === 'dashboard') {
+          videoOwnerId = p.id;
+          break;
+        }
+      }
+    }
+  }
 
   function getSlot(slotNum) {
     const idx = Math.floor(Number(slotNum)) - 1;
@@ -165,10 +185,12 @@ export function createMobileHub({ loadState, saveState } = {}) {
     let obsConnected = 0;
     let viewersConnected = 0;
     let phonesConnected = 0;
+    let dashboardsConnected = 0;
     let armedStreams = 0;
     for (const p of peers.values()) {
       if (p.role === 'obs') obsConnected++;
       else if (p.role === 'viewer') viewersConnected++;
+      else if (p.role === 'dashboard') dashboardsConnected++;
     }
     const decoratedSlots = slots.map((s) => {
       const d = decorateSlot(s);
@@ -185,6 +207,8 @@ export function createMobileHub({ loadState, saveState } = {}) {
       standbyPool,
       obsConnected,
       viewersConnected,
+      dashboardsConnected,
+      videoOwnerId,
       phonesConnected,
       armedStreams,
       slots: decoratedSlots
@@ -284,10 +308,15 @@ export function createMobileHub({ loadState, saveState } = {}) {
       s.lastSeenAt = Date.now();
     }
 
-    sendTo(peer, { type: 'mobile_init', role: cleanRole, slot: cleanSlot, state: snapshot() });
-    if (cleanRole === 'phone' || cleanRole === 'obs' || cleanRole === 'viewer') {
-      broadcastState();
+    if (cleanRole === 'viewer') {
+      // Give OBS Browser Source uncontested access to 1-to-1 whip.vdo.ninja feeds.
+      videoOwnerId = null;
+    } else {
+      reconcileVideoOwner();
     }
+
+    sendTo(peer, { type: 'mobile_init', peerId: id, role: cleanRole, slot: cleanSlot, state: snapshot() });
+    broadcastState();
     return peer;
   }
 
@@ -295,6 +324,7 @@ export function createMobileHub({ loadState, saveState } = {}) {
     const peer = peers.get(id);
     if (!peer) return;
     peers.delete(id);
+    if (videoOwnerId === id) videoOwnerId = null;
     if (peer.role === 'phone' && peer.slot >= 1 && peer.slot <= MOBILE_SLOT_COUNT) {
       const stillConnected = Array.from(peers.values()).some(p => p.role === 'phone' && p.slot === peer.slot);
       if (!stillConnected) {
@@ -305,9 +335,8 @@ export function createMobileHub({ loadState, saveState } = {}) {
         s.fps = 0;
       }
     }
-    if (peer.role === 'phone' || peer.role === 'obs' || peer.role === 'viewer') {
-      broadcastState();
-    }
+    reconcileVideoOwner();
+    broadcastState();
   }
 
   function applyTelemetry(slotNum, data = {}) {
@@ -426,6 +455,20 @@ export function createMobileHub({ loadState, saveState } = {}) {
     if (msg.type === 'keyframe_request' && peer.role !== 'phone') {
       const slot = Math.floor(Number(msg.slot) || 0);
       if (slot >= 1 && slot <= MOBILE_SLOT_COUNT) requestKeyframe(slot);
+      return;
+    }
+
+    if (msg.type === 'claim_video' && peer.role === 'dashboard') {
+      videoOwnerId = id;
+      broadcastState();
+      return;
+    }
+
+    if (msg.type === 'release_video' && peer.role === 'dashboard') {
+      if (videoOwnerId === id) {
+        videoOwnerId = null;
+        broadcastState();
+      }
       return;
     }
 
