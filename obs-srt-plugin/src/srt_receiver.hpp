@@ -16,6 +16,13 @@ enum class SrtMode : int {
     Caller = 1
 };
 
+enum class DecodeBackend : int {
+    Auto = 0,
+    Dxva2 = 1,
+    D3d11va = 2,
+    Software = 3
+};
+
 struct SrtReceiverConfig {
     SrtMode mode = SrtMode::Listener;
     std::string host = "0.0.0.0";
@@ -24,6 +31,7 @@ struct SrtReceiverConfig {
     int smooth_buffer_ms = 60;
     std::string stream_id;
     std::string passphrase;
+    DecodeBackend decode_backend = DecodeBackend::Auto;
     bool hw_decode = true;
     bool enable_audio = true;
     bool hold_last_frame = false;

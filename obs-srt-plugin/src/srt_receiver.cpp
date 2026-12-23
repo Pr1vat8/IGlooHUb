@@ -6,10 +6,6 @@
 
 #include <util/platform.h>
 
-#ifdef _WIN32
-#include <dxgi.h>
-#endif
-
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -26,40 +22,6 @@ namespace igloo_srt {
 
 namespace {
 
-bool is_amd_polaris_gpu() {
-#ifdef _WIN32
-    IDXGIFactory1* factory = nullptr;
-    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) || !factory) {
-        return false;
-    }
-
-    bool is_polaris = false;
-    for (UINT i = 0;; ++i) {
-        IDXGIAdapter1* adapter = nullptr;
-        if (factory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND || !adapter) {
-            break;
-        }
-
-        DXGI_ADAPTER_DESC1 desc = {};
-        if (SUCCEEDED(adapter->GetDesc1(&desc)) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
-            const UINT id = desc.DeviceId;
-            if (desc.VendorId == 0x1002 &&
-                ((id >= 0x67C0 && id <= 0x67FF) || (id >= 0x6980 && id <= 0x699F) || id == 0x6FDF)) {
-                is_polaris = true;
-            }
-            adapter->Release();
-            break;
-        }
-        adapter->Release();
-    }
-
-    factory->Release();
-    return is_polaris;
-#else
-    return false;
-#endif
-}
-
 enum AVPixelFormat choose_hw_pix_fmt(AVCodecContext* ctx, const enum AVPixelFormat* pix_fmts) {
     auto* target = static_cast<AVPixelFormat*>(ctx->opaque);
     if (target) {
@@ -74,6 +36,8 @@ enum video_format to_obs_video_format(AVPixelFormat fmt) {
     switch (fmt) {
     case AV_PIX_FMT_NV12:
         return VIDEO_FORMAT_NV12;
+    case AV_PIX_FMT_P010LE:
+        return VIDEO_FORMAT_P010;
     case AV_PIX_FMT_YUV420P:
     case AV_PIX_FMT_YUVJ420P:
         return VIDEO_FORMAT_I420;
@@ -271,9 +235,9 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
     if (had_bind_error) *had_bind_error = false;
 
     const std::string url = build_srt_url(cfg);
-    blog(LOG_INFO, "[igloohub-srt] Opening %s (hw=%d, audio=%d, smooth_buffer=%dms)",
-         url.c_str(), cfg.hw_decode ? 1 : 0, cfg.enable_audio ? 1 : 0,
-         std::clamp(cfg.smooth_buffer_ms, 0, 500));
+    blog(LOG_INFO, "[igloohub-srt] Opening %s (backend=%d, hw=%d, audio=%d, smooth_buffer=%dms)",
+         url.c_str(), static_cast<int>(cfg.decode_backend), cfg.hw_decode ? 1 : 0,
+         cfg.enable_audio ? 1 : 0, std::clamp(cfg.smooth_buffer_ms, 0, 500));
 
     AVFormatContext* fmt_ctx = avformat_alloc_context();
     if (!fmt_ctx) return false;
@@ -336,48 +300,104 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
         if (codec) {
             vdec = avcodec_alloc_context3(codec);
             if (vdec && avcodec_parameters_to_context(vdec, vs->codecpar) >= 0) {
-                // Critical low-latency decoder flags: NEVER use FF_THREAD_FRAME (adds 2-4 frames latency!)
-                // Avoid AV_CODEC_FLAG_LOW_DELAY on HEVC to prevent MediaTek DPB reordering corruption.
-                if (codec->id != AV_CODEC_ID_HEVC) {
+                const bool is_hevc = (codec->id == AV_CODEC_ID_HEVC);
+
+                // Low-delay flag is safe for H.264, but NEVER set AV_CODEC_FLAG_LOW_DELAY on HEVC:
+                // it breaks HEVC DPB reordering / reference eviction with MediaTek & AMD Polaris.
+                if (!is_hevc) {
                     vdec->flags |= AV_CODEC_FLAG_LOW_DELAY;
                 }
                 vdec->err_recognition = AV_EF_CAREFUL;
 
+                const DecodeBackend backend = cfg.hw_decode ? cfg.decode_backend : DecodeBackend::Software;
+                const char* hw_backend_name = nullptr;
+
 #ifdef IGLOO_SRT_USE_D3D11VA
-                bool use_d3d11va = cfg.hw_decode;
-                if (use_d3d11va && codec->id == AV_CODEC_ID_HEVC && is_amd_polaris_gpu()) {
-                    use_d3d11va = false;
-                    blog(LOG_WARNING,
-                         "[igloohub-srt] AMD Polaris GPU (UVD 6.3) detected — bypassing D3D11VA for HEVC to prevent DPB smearing; using multi-threaded slice CPU decode");
-                }
-                if (use_d3d11va) {
-                    for (int i = 0;; ++i) {
-                        const AVCodecHWConfig* hw_cfg = avcodec_get_hw_config(codec, i);
-                        if (!hw_cfg) break;
-                        if ((hw_cfg->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) &&
-                            hw_cfg->device_type == AV_HWDEVICE_TYPE_D3D11VA) {
-                            if (av_hwdevice_ctx_create(&hw_device_ctx, AV_HWDEVICE_TYPE_D3D11VA, nullptr, nullptr, 0) == 0) {
-                                hw_pix_fmt = hw_cfg->pix_fmt;
-                                vdec->hw_device_ctx = av_buffer_ref(hw_device_ctx);
-                                vdec->opaque = &hw_pix_fmt;
-                                vdec->get_format = choose_hw_pix_fmt;
-                                blog(LOG_INFO, "[igloohub-srt] Using D3D11VA hardware decode for %s", codec->name);
+                if (backend != DecodeBackend::Software) {
+                    AVHWDeviceType candidates[2] = {AV_HWDEVICE_TYPE_NONE, AV_HWDEVICE_TYPE_NONE};
+                    switch (backend) {
+                    case DecodeBackend::Dxva2:
+                        candidates[0] = AV_HWDEVICE_TYPE_DXVA2;
+                        candidates[1] = AV_HWDEVICE_TYPE_D3D11VA;
+                        break;
+                    case DecodeBackend::D3d11va:
+                        candidates[0] = AV_HWDEVICE_TYPE_D3D11VA;
+                        candidates[1] = AV_HWDEVICE_TYPE_DXVA2;
+                        break;
+                    case DecodeBackend::Auto:
+                    default:
+                        if (is_hevc) {
+                            candidates[0] = AV_HWDEVICE_TYPE_DXVA2;
+                            candidates[1] = AV_HWDEVICE_TYPE_D3D11VA;
+                        } else {
+                            candidates[0] = AV_HWDEVICE_TYPE_D3D11VA;
+                            candidates[1] = AV_HWDEVICE_TYPE_DXVA2;
+                        }
+                        break;
+                    }
+
+                    for (AVHWDeviceType hw_type : candidates) {
+                        if (hw_type == AV_HWDEVICE_TYPE_NONE) continue;
+                        const AVCodecHWConfig* matched_cfg = nullptr;
+                        for (int i = 0;; ++i) {
+                            const AVCodecHWConfig* hw_cfg = avcodec_get_hw_config(codec, i);
+                            if (!hw_cfg) break;
+                            if ((hw_cfg->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) &&
+                                hw_cfg->device_type == hw_type) {
+                                matched_cfg = hw_cfg;
+                                break;
                             }
+                        }
+                        if (!matched_cfg) continue;
+
+                        if (av_hwdevice_ctx_create(&hw_device_ctx, hw_type, nullptr, nullptr, 0) == 0) {
+                            hw_pix_fmt = matched_cfg->pix_fmt;
+                            vdec->hw_device_ctx = av_buffer_ref(hw_device_ctx);
+                            vdec->opaque = &hw_pix_fmt;
+                            vdec->get_format = choose_hw_pix_fmt;
+                            // Prevent AMD Polaris DPB surface pool overwrite during av_hwframe_transfer_data()
+                            vdec->extra_hw_frames = 8;
+                            vdec->hwaccel_flags |=
+                                AV_HWACCEL_FLAG_IGNORE_LEVEL | AV_HWACCEL_FLAG_ALLOW_PROFILE_MISMATCH;
+                            vdec->thread_count = 1;
+                            hw_backend_name = (hw_type == AV_HWDEVICE_TYPE_DXVA2) ? "DXVA2" : "D3D11VA";
+                            blog(LOG_INFO,
+                                 "[igloohub-srt] Using %s hardware decode for %s "
+                                 "(extra_hw_frames=8, ignore_level=1, hevc_dpb_safe=%d)",
+                                 hw_backend_name, codec->name, is_hevc ? 1 : 0);
                             break;
                         }
                     }
                 }
 #endif
-                if (hw_pix_fmt != AV_PIX_FMT_NONE) {
-                    vdec->thread_count = 1;
-                } else {
+                if (!vdec->hw_device_ctx) {
+                    // Multi-threaded slice decoding adds zero frame latency (unlike FF_THREAD_FRAME)
                     vdec->thread_count = 0;
                     vdec->thread_type = FF_THREAD_SLICE;
-                    blog(LOG_INFO, "[igloohub-srt] Using multi-threaded slice CPU decode for %s", codec->name);
+                    blog(LOG_INFO, "[igloohub-srt] Using multi-threaded slice software decode for %s", codec->name);
                 }
+
                 if (avcodec_open2(vdec, codec, nullptr) < 0) {
-                    blog(LOG_WARNING, "[igloohub-srt] Failed to open video decoder %s", codec->name);
-                    avcodec_free_context(&vdec);
+                    if (vdec->hw_device_ctx) {
+                        blog(LOG_WARNING,
+                             "[igloohub-srt] Hardware decoder (%s) open failed for %s; falling back to software",
+                             hw_backend_name ? hw_backend_name : "unknown", codec->name);
+                        av_buffer_unref(&vdec->hw_device_ctx);
+                        if (hw_device_ctx) av_buffer_unref(&hw_device_ctx);
+                        hw_pix_fmt = AV_PIX_FMT_NONE;
+                        vdec->opaque = nullptr;
+                        vdec->get_format = nullptr;
+                        vdec->extra_hw_frames = 0;
+                        vdec->thread_count = 0;
+                        vdec->thread_type = FF_THREAD_SLICE;
+                        if (avcodec_open2(vdec, codec, nullptr) < 0) {
+                            blog(LOG_WARNING, "[igloohub-srt] Software fallback failed for %s", codec->name);
+                            avcodec_free_context(&vdec);
+                        }
+                    } else {
+                        blog(LOG_WARNING, "[igloohub-srt] Failed to open video decoder %s", codec->name);
+                        avcodec_free_context(&vdec);
+                    }
                 }
             }
         }
