@@ -314,25 +314,17 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
 
 #ifdef IGLOO_SRT_USE_D3D11VA
                 if (backend != DecodeBackend::Software) {
+                    // Use D3D11VA for Auto (linear CopySubresourceRegion staging texture).
+                    // NEVER auto-select DXVA2: AMD Polaris DXVA2 LockRect() produces green tiled HEVC NV12!
                     AVHWDeviceType candidates[2] = {AV_HWDEVICE_TYPE_NONE, AV_HWDEVICE_TYPE_NONE};
                     switch (backend) {
                     case DecodeBackend::Dxva2:
                         candidates[0] = AV_HWDEVICE_TYPE_DXVA2;
-                        candidates[1] = AV_HWDEVICE_TYPE_D3D11VA;
                         break;
                     case DecodeBackend::D3d11va:
-                        candidates[0] = AV_HWDEVICE_TYPE_D3D11VA;
-                        candidates[1] = AV_HWDEVICE_TYPE_DXVA2;
-                        break;
                     case DecodeBackend::Auto:
                     default:
-                        if (is_hevc) {
-                            candidates[0] = AV_HWDEVICE_TYPE_DXVA2;
-                            candidates[1] = AV_HWDEVICE_TYPE_D3D11VA;
-                        } else {
-                            candidates[0] = AV_HWDEVICE_TYPE_D3D11VA;
-                            candidates[1] = AV_HWDEVICE_TYPE_DXVA2;
-                        }
+                        candidates[0] = AV_HWDEVICE_TYPE_D3D11VA;
                         break;
                     }
 
@@ -371,10 +363,19 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
                 }
 #endif
                 if (!vdec->hw_device_ctx) {
-                    // Multi-threaded slice decoding adds zero frame latency (unlike FF_THREAD_FRAME)
-                    vdec->thread_count = 0;
-                    vdec->thread_type = FF_THREAD_SLICE;
-                    blog(LOG_INFO, "[igloohub-srt] Using multi-threaded slice software decode for %s", codec->name);
+                    if (cfg.smooth_buffer_ms > 0 && is_hevc) {
+                        vdec->thread_count = 4;
+                        vdec->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+                        blog(LOG_INFO,
+                             "[igloohub-srt] Using multi-threaded frame+slice software decode (4 threads) for %s",
+                             codec->name);
+                    } else {
+                        // Multi-threaded slice decoding adds zero frame latency (unlike FF_THREAD_FRAME)
+                        vdec->thread_count = 0;
+                        vdec->thread_type = FF_THREAD_SLICE;
+                        blog(LOG_INFO, "[igloohub-srt] Using multi-threaded slice software decode for %s",
+                             codec->name);
+                    }
                 }
 
                 if (avcodec_open2(vdec, codec, nullptr) < 0) {
@@ -388,8 +389,13 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
                         vdec->opaque = nullptr;
                         vdec->get_format = nullptr;
                         vdec->extra_hw_frames = 0;
-                        vdec->thread_count = 0;
-                        vdec->thread_type = FF_THREAD_SLICE;
+                        if (cfg.smooth_buffer_ms > 0 && is_hevc) {
+                            vdec->thread_count = 4;
+                            vdec->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+                        } else {
+                            vdec->thread_count = 0;
+                            vdec->thread_type = FF_THREAD_SLICE;
+                        }
                         if (avcodec_open2(vdec, codec, nullptr) < 0) {
                             blog(LOG_WARNING, "[igloohub-srt] Software fallback failed for %s", codec->name);
                             avcodec_free_context(&vdec);
@@ -433,6 +439,7 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
     uint64_t next_audio_ts = 0;
 
     bool had_frames = false;
+    bool video_active_logged = false;
     bool audio_active_logged = false;
     bool wait_for_keyframe = cfg.drop_corrupt_frames;
     int audio_err_logs = 0;
@@ -597,6 +604,13 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
                         }
 
                         obs_source_output_video(source_, &obs_f);
+                        if (!video_active_logged) {
+                            video_active_logged = true;
+                            const char* vfmt_name = av_get_pix_fmt_name(av_fmt);
+                            blog(LOG_INFO, "[igloohub-srt] Video active: %dx%d fmt=%s linesize=%d/%d",
+                                 out->width, out->height, vfmt_name ? vfmt_name : "unknown",
+                                 out->linesize[0], out->linesize[1]);
+                        }
                         had_frames = true;
                         ++video_frames;
                     }
