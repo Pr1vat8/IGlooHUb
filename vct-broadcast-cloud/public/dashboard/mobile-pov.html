@@ -6,15 +6,15 @@
   <title>Mobile POV Switcher (IglooCaster WHIP) — IglooHub</title>
   <link rel="stylesheet" href="/css/igloo.css?v=8">
   <link rel="stylesheet" href="shared.css?v=8">
-  <link rel="stylesheet" href="mobile-pov.css?v=8">
+  <link rel="stylesheet" href="mobile-pov.css?v=9">
 </head>
 <body>
   <div class="app">
     <div class="topline">
       <div>
-        <div class="eyebrow">IGLOOCASTER WHIP · CUSTOM WHEP · P1 NATIVE · 8 SLOTS</div>
+        <div class="eyebrow">IGLOOCASTER WHIP · MESHCAST / WHEP · P1 NATIVE · 8 SLOTS</div>
         <h1>Mobile POV Switcher</h1>
-        <p>Assign IglooCaster VDO.Ninja WHIP tokens (or custom MediaMTX/WebRTC embeds) across 8 player slots, control live OBS audio, and cut POVs in 0 ms.</p>
+        <p>Watch the Main ON AIR Program feed and all armed player POVs in real time directly in your browser — click any feed or press 1–8 to cut live with zero OBS needed.</p>
       </div>
       <div class="top-controls">
         <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="copyObsOverlayBtn" title="Copy single 1920x1080 OBS Browser Source URL for all 8 Mobile POV slots">Copy OBS POV Overlay URL</button>
@@ -22,20 +22,41 @@
       </div>
     </div>
 
-    <section class="pov-summary" id="programBar">
-      <div class="pov-program">
-        <span class="onair" id="programBadge">OFF AIR</span>
-        <span class="pov-program-label" id="programLabel">No active POV selected</span>
+    <!-- Main ON AIR Program Monitor -->
+    <section class="program-stage" id="programStage">
+      <div class="program-stage-head" id="programBar">
+        <div class="pov-program">
+          <span class="onair" id="programBadge">OFF AIR</span>
+          <span class="pov-program-label" id="programLabel">No active POV selected</span>
+        </div>
+        <div class="pov-metrics">
+          <span class="ig-badge" id="armedBadge">0 Armed</span>
+          <span class="ig-badge" id="obsBadge">OBS Overlay: Waiting</span>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleProgramAudioBtn" title="Mute or unmute Main ON AIR Program preview audio in this browser">Program Audio: Muted</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="fullscreenProgramBtn" title="Toggle fullscreen on the Main ON AIR Program monitor">Fullscreen</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleMultiviewBtn" title="Show or hide live real-time video feeds inside all 8 player cards below">Live Multiview: ON</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleHudBtn" title="Show or hide the Player IGN + Team Tag badge on the Program feed and OBS Browser Source">HUD: ON</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="togglePoolBtn" title="Warm Standby keeps armed WHIP slots connected in OBS for 0ms cuts">0ms Warm Pool: ON</button>
+          <span class="hotkey-hint">Hotkeys: 1–8 Cut · 0 Off</span>
+          <button type="button" class="danger" id="clearPovBtn">Cut Off Air</button>
+        </div>
       </div>
-      <div class="pov-metrics">
-        <span class="ig-badge" id="armedBadge">0 Armed WHIP</span>
-        <span class="ig-badge" id="obsBadge">OBS Overlay: Waiting</span>
-        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleHudBtn" title="Show or hide the Player IGN + Team Tag badge on the OBS Browser Source">HUD: ON</button>
-        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="togglePoolBtn" title="Warm Standby keeps armed WHIP slots connected in OBS for 0ms cuts">0ms Warm Pool: ON</button>
-        <span class="hotkey-hint">Hotkeys: 1–8 Cut · 0 Off</span>
-        <button type="button" class="danger" id="clearPovBtn">Cut Off Air</button>
+
+      <div class="program-viewport" id="programViewport">
+        <div class="program-frame-host" id="programFrameHost"></div>
+        <div class="program-standby" id="programStandby">
+          <span class="program-standby-pill" id="programStandbyPill">PROGRAM STANDBY</span>
+          <strong id="programStandbyTitle">OFF AIR</strong>
+          <p id="programStandbySub">Click any player card feed below or press keys 1–8 to cut a live POV to Program.</p>
+        </div>
+        <div class="program-hud-overlay" id="programHudOverlay" hidden></div>
       </div>
     </section>
+
+    <div class="pov-section-label">
+      <span>Live Multiviewer — 8 Player POV Slots</span>
+      <span class="pov-section-hint">Click any live preview to cut straight to ON AIR</span>
+    </div>
 
     <div class="pov-grid" id="povGrid"></div>
   </div>
@@ -46,14 +67,14 @@
       <div class="pov-modal-head">
         <div>
           <h3 id="pairModalTitle">Configure POV Slot</h3>
-          <p id="pairModalSub">Connect IglooCaster (VDO.Ninja WHIP), a custom WebRTC/WHEP player URL, or the native P1 USB/LAN plugin.</p>
+          <p id="pairModalSub">Connect IglooCaster (VDO.Ninja WHIP), a Meshcast/MediaMTX/WHEP watch URL, or the native P1 USB/LAN plugin.</p>
         </div>
       </div>
 
       <label class="ig-field">Ingest Source Mode
         <select id="modalIngestMode" class="ig-select">
           <option value="whip">IglooCaster — VDO.Ninja WHIP (Sub-Second WebRTC)</option>
-          <option value="embed">Custom WebRTC / WHEP / MediaMTX Player URL</option>
+          <option value="embed">Custom WebRTC / WHEP / Meshcast / MediaMTX Player URL</option>
           <option value="p1">Native P1 Protocol (USB / 5GHz LAN OBS Plugin)</option>
         </select>
       </label>
@@ -96,7 +117,7 @@
         </div>
 
         <div class="pair-field-head mt-sm">
-          <span>Direct VDO.Ninja Receiver URL (Auto-embedded by IglooHub OBS Overlay)</span>
+          <span>Direct VDO.Ninja Receiver URL (Auto-embedded by IglooHub Web &amp; OBS)</span>
           <button type="button" class="ig-btn ig-btn-sm" id="copyDirectVdoBtn">Copy VDO URL</button>
         </div>
         <div class="pair-box" id="directVdoUrlBox">—</div>
@@ -104,8 +125,8 @@
 
       <!-- Mode 2: Custom Embed URL -->
       <div id="modalEmbedSection" class="modal-section" hidden>
-        <label class="ig-field">Custom WebRTC / WHEP / MediaMTX Embed URL
-          <input id="modalCustomEmbedUrl" class="ig-input mono-input" placeholder="https://media.example.com/player1 or http://192.168.1.2:8889/pov1">
+        <label class="ig-field">Custom WebRTC / WHEP / Meshcast / MediaMTX Embed URL
+          <input id="modalCustomEmbedUrl" class="ig-input mono-input" placeholder="https://app.meshcast.io/watch/... or https://media.example.com/pov1">
         </label>
         <div class="check-row mt-sm">
           <label><input type="checkbox" id="modalEmbedArmed" checked> Armed in OBS 0ms Switcher</label>
@@ -145,6 +166,6 @@
 
   <script src="/js/igloo-ui.js?v=8"></script>
   <script src="/js/broadcast-client.js?v=8"></script>
-  <script src="mobile-pov.js?v=8"></script>
+  <script src="mobile-pov.js?v=9"></script>
 </body>
 </html>

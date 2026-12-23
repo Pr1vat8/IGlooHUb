@@ -1,16 +1,28 @@
 'use strict';
 (() => {
   const povGrid = document.getElementById('povGrid');
-  const programBar = document.getElementById('programBar');
+  const programStage = document.getElementById('programStage');
   const programBadge = document.getElementById('programBadge');
   const programLabel = document.getElementById('programLabel');
   const armedBadge = document.getElementById('armedBadge');
   const obsBadge = document.getElementById('obsBadge');
+  const toggleProgramAudioBtn = document.getElementById('toggleProgramAudioBtn');
+  const fullscreenProgramBtn = document.getElementById('fullscreenProgramBtn');
+  const toggleMultiviewBtn = document.getElementById('toggleMultiviewBtn');
   const toggleHudBtn = document.getElementById('toggleHudBtn');
   const togglePoolBtn = document.getElementById('togglePoolBtn');
   const copyObsOverlayBtn = document.getElementById('copyObsOverlayBtn');
   const signalStatus = document.getElementById('signalStatus');
   const pairModal = document.getElementById('pairModal');
+
+  // Main Program Monitor elements
+  const programViewport = document.getElementById('programViewport');
+  const programFrameHost = document.getElementById('programFrameHost');
+  const programStandby = document.getElementById('programStandby');
+  const programStandbyPill = document.getElementById('programStandbyPill');
+  const programStandbyTitle = document.getElementById('programStandbyTitle');
+  const programStandbySub = document.getElementById('programStandbySub');
+  const programHudOverlay = document.getElementById('programHudOverlay');
 
   // Modal controls
   const modalIngestMode = document.getElementById('modalIngestMode');
@@ -32,11 +44,19 @@
   let state = null;
   let mobileKey = '';
   let editingSlotNum = null;
-  let previewSlotNum = 0; // At most 1 dashboard monitor iframe mounted at once (ultra-low RAM)
+  let multiviewEnabled = true;
+  let programAudioMuted = true;
+  let rafPending = false;
   let ws = null;
   let reconnectTimer = null;
   let pingTimer = null;
+
+  // Persistent per-slot state & DOM references (zero-flicker updates, never reload live iframes unnecessarily)
+  const pausedCardSlots = new Set();
   const audioDebounce = new Map();
+  const cardEls = new Map();
+  const cardMounts = new Map(); // slotNum -> { url: string, iframe: HTMLIFrameElement, timer: number }
+  let programMount = null;      // { slot: number, url: string, iframe: HTMLIFrameElement, timer: number }
 
   async function apiRpc(name, payload = {}) {
     const res = await fetch('/api/rpc', {
@@ -83,13 +103,21 @@
     const mode = slot.ingestMode || 'whip';
     if (mode === 'whip') {
       if (slot.whipToken) {
-        return { text: slot.armed !== false ? 'VDO WHIP · ARMED' : 'VDO WHIP · IDLE', cls: slot.armed !== false ? 'whip' : 'offline', ready: slot.armed !== false };
+        return {
+          text: slot.armed !== false ? 'VDO WHIP · ARMED' : 'VDO WHIP · IDLE',
+          cls: slot.armed !== false ? 'whip' : 'offline',
+          ready: slot.armed !== false
+        };
       }
       return { text: 'WHIP · NO TOKEN', cls: 'offline', ready: false };
     }
     if (mode === 'embed') {
       if (slot.resolvedEmbedUrl) {
-        return { text: slot.armed !== false ? 'WEB EMBED · ARMED' : 'WEB EMBED · IDLE', cls: slot.armed !== false ? 'embed' : 'offline', ready: slot.armed !== false };
+        return {
+          text: slot.armed !== false ? 'WEB EMBED · ARMED' : 'WEB EMBED · IDLE',
+          cls: slot.armed !== false ? 'embed' : 'offline',
+          ready: slot.armed !== false
+        };
       }
       return { text: 'EMBED · EMPTY', cls: 'offline', ready: false };
     }
@@ -97,6 +125,50 @@
     if (slot.transport === 'lan') return { text: 'P1 · 5GHz LAN', cls: 'lan', ready: true };
     if (slot.transport === 'wan') return { text: 'P1 · WAN P2P', cls: 'wan', ready: true };
     return { text: 'P1 · OFFLINE', cls: 'offline', ready: false };
+  }
+
+  function applyIframeAudio(iframe, muted, gainPct) {
+    if (!iframe || !iframe.contentWindow) return;
+    const clampedGain = Math.max(0, Math.min(150, Number(gainPct ?? 100)));
+    const volFloat = Math.max(0, Math.min(1, clampedGain / 100));
+    try {
+      const win = iframe.contentWindow;
+      win.postMessage({ mute: Boolean(muted) }, '*');
+      win.postMessage({ speaker: !muted }, '*');
+      win.postMessage({ action: 'speaker', value: !muted }, '*');
+      win.postMessage({ volume: muted ? 0 : volFloat }, '*');
+      win.postMessage({ action: 'volume', value: muted ? 0 : clampedGain }, '*');
+    } catch (_) {}
+  }
+
+  function unmountIframeEntry(entry) {
+    if (!entry) return;
+    if (entry.timer) clearTimeout(entry.timer);
+    try {
+      entry.iframe.onload = null;
+      entry.iframe.src = 'about:blank';
+      entry.iframe.remove();
+    } catch (_) {}
+  }
+
+  function unmountProgram() {
+    if (!programMount) return;
+    unmountIframeEntry(programMount);
+    programMount = null;
+  }
+
+  function unmountCardFeed(slotNum) {
+    const entry = cardMounts.get(slotNum);
+    if (!entry) return;
+    cardMounts.delete(slotNum);
+    unmountIframeEntry(entry);
+  }
+
+  function unmountAllIframes() {
+    unmountProgram();
+    for (const slotNum of Array.from(cardMounts.keys())) {
+      unmountCardFeed(slotNum);
+    }
   }
 
   function syncModalSections() {
@@ -147,10 +219,8 @@
     pairModal.hidden = false;
   }
 
-  function renderProgramBar() {
-    if (!state) return;
-    const active = state.activeSlot ? state.slots.find(s => s.slot === state.activeSlot) : null;
-    programBar.classList.toggle('has-live', Boolean(active));
+  function renderProgramBar(active) {
+    programStage.classList.toggle('has-live', Boolean(active));
     programBadge.classList.toggle('active', Boolean(active));
     programBadge.textContent = active ? `ON AIR · POV 0${active.slot}` : 'OFF AIR';
     if (active) {
@@ -160,24 +230,109 @@
       programLabel.textContent = 'Select a player slot below or press keys 1–8 to cut live.';
     }
 
-    const armedCount = state.armedStreams || 0;
-    const p1Count = state.phonesConnected || 0;
+    const armedCount = state?.armedStreams || 0;
+    const p1Count = state?.phonesConnected || 0;
     armedBadge.textContent = p1Count > 0
-      ? `${armedCount} WHIP · ${p1Count} P1`
-      : `${armedCount} / ${state.slotCount || 8} Armed`;
+      ? `${armedCount} Web · ${p1Count} P1`
+      : `${armedCount} / ${state?.slotCount || 8} Armed`;
     armedBadge.className = 'ig-badge ' + ((armedCount + p1Count) > 0 ? 'ig-badge-ok' : '');
 
-    const totalObs = (state.viewersConnected || 0) + (state.obsConnected || 0);
+    const totalObs = (state?.viewersConnected || 0) + (state?.obsConnected || 0);
     obsBadge.textContent = totalObs > 0
       ? `OBS Receivers: Live (${totalObs})`
       : 'OBS Overlay: Waiting';
     obsBadge.className = 'ig-badge ' + (totalObs > 0 ? 'ig-badge-ok' : 'ig-badge-warn');
 
-    toggleHudBtn.textContent = `HUD: ${state.showHud !== false ? 'ON' : 'OFF'}`;
-    togglePoolBtn.textContent = `0ms Warm Pool: ${state.standbyPool !== false ? 'ON' : 'OFF'}`;
+    toggleProgramAudioBtn.textContent = `Program Audio: ${programAudioMuted ? 'Muted' : 'ON'}`;
+    toggleMultiviewBtn.textContent = `Live Multiview: ${multiviewEnabled ? 'ON' : 'OFF'}`;
+    toggleHudBtn.textContent = `HUD: ${state?.showHud !== false ? 'ON' : 'OFF'}`;
+    togglePoolBtn.textContent = `0ms Warm Pool: ${state?.standbyPool !== false ? 'ON' : 'OFF'}`;
   }
 
-  function buildAudioRow(slot, kind, labelText, mutedKey, gainKey) {
+  function renderProgramHud(active) {
+    if (!active || state?.showHud === false) {
+      programHudOverlay.hidden = true;
+      programHudOverlay.replaceChildren();
+      return;
+    }
+    const pill = document.createElement('span');
+    pill.className = 'hud-pill-live';
+    pill.textContent = `ON AIR · POV 0${active.slot}`;
+    const nodes = [pill];
+    if (active.teamAbbr) {
+      const tag = document.createElement('span');
+      tag.className = 'hud-pill-tag';
+      tag.textContent = active.teamAbbr;
+      nodes.push(tag);
+    }
+    const name = document.createElement('span');
+    name.textContent = active.playerName || active.label || `Player ${active.slot}`;
+    nodes.push(name);
+    programHudOverlay.replaceChildren(...nodes);
+    programHudOverlay.hidden = false;
+  }
+
+  function reconcileProgramMonitor() {
+    const active = state?.activeSlot ? state.slots.find(s => s.slot === state.activeSlot) : null;
+    renderProgramBar(active);
+
+    if (document.hidden) {
+      unmountProgram();
+      return;
+    }
+
+    const targetUrl = active?.resolvedEmbedUrl ? String(active.resolvedEmbedUrl) : '';
+    if (!targetUrl) {
+      unmountProgram();
+      programStandby.hidden = false;
+      if (!active) {
+        programStandbyPill.textContent = 'PROGRAM STANDBY';
+        programStandbyTitle.textContent = 'OFF AIR';
+        programStandbySub.textContent = 'Click any live player feed below or press keys 1–8 to cut straight to Program.';
+      } else if ((active.ingestMode || 'whip') === 'p1') {
+        programStandbyPill.textContent = `POV 0${active.slot} · NATIVE P1`;
+        programStandbyTitle.textContent = `${active.playerName || active.label} (OBS Native Feed)`;
+        programStandbySub.textContent = 'Native P1 feeds render directly inside OBS Studio and have no browser preview URL.';
+      } else {
+        programStandbyPill.textContent = `POV 0${active.slot} · NO FEED URL`;
+        programStandbyTitle.textContent = `${active.playerName || active.label}`;
+        programStandbySub.textContent = 'Click Setup on this slot to generate a VDO.Ninja WHIP token or paste a Meshcast/WHEP watch URL.';
+      }
+      renderProgramHud(null);
+      return;
+    }
+
+    programStandby.hidden = true;
+    const effectiveMuted = programAudioMuted || Boolean(active.gameAudioMuted);
+    const gainPct = active.gameAudioGain ?? 100;
+
+    if (!programMount || programMount.url !== targetUrl) {
+      unmountProgram();
+      const iframe = document.createElement('iframe');
+      iframe.allow = 'autoplay; fullscreen; camera; microphone; display-capture';
+      iframe.setAttribute('referrerpolicy', 'no-referrer');
+      const created = { slot: active.slot, url: targetUrl, iframe, timer: 0 };
+      iframe.onload = () => {
+        const latestActive = state?.activeSlot ? state.slots.find(s => s.slot === state.activeSlot) : null;
+        const mutedNow = programAudioMuted || Boolean(latestActive?.gameAudioMuted);
+        applyIframeAudio(iframe, mutedNow, latestActive?.gameAudioGain ?? 100);
+        created.timer = setTimeout(() => {
+          const cur = state?.activeSlot ? state.slots.find(s => s.slot === state.activeSlot) : null;
+          applyIframeAudio(iframe, programAudioMuted || Boolean(cur?.gameAudioMuted), cur?.gameAudioGain ?? 100);
+        }, 650);
+      };
+      iframe.src = targetUrl;
+      programFrameHost.appendChild(iframe);
+      programMount = created;
+    } else {
+      programMount.slot = active.slot;
+      applyIframeAudio(programMount.iframe, effectiveMuted, gainPct);
+    }
+
+    renderProgramHud(active);
+  }
+
+  function createAudioRow(slotNum, kind, labelText, mutedKey, gainKey) {
     const row = document.createElement('div');
     row.className = 'audio-row';
 
@@ -187,11 +342,12 @@
 
     const muteBtn = document.createElement('button');
     muteBtn.type = 'button';
-    muteBtn.className = 'audio-mute' + (slot[mutedKey] ? ' is-muted' : '');
-    muteBtn.textContent = slot[mutedKey] ? 'Muted' : 'On';
+    muteBtn.className = 'audio-mute';
     muteBtn.addEventListener('click', async () => {
+      const slot = state?.slots?.find(s => s.slot === slotNum);
+      if (!slot) return;
       try {
-        await apiRpc('mobileSetAudio', { slot: slot.slot, [mutedKey]: !slot[mutedKey] });
+        await apiRpc('mobileSetAudio', { slot: slotNum, [mutedKey]: !slot[mutedKey] });
       } catch (err) {
         window.iglooUI.toast(err.message, 'error');
       }
@@ -201,277 +357,364 @@
     slider.type = 'range';
     slider.min = '0';
     slider.max = '150';
-    slider.value = String(slot[gainKey] ?? 100);
     slider.className = 'audio-slider';
-    slider.setAttribute('aria-label', `${labelText} gain for slot ${slot.slot}`);
+    slider.setAttribute('aria-label', `${labelText} gain for slot ${slotNum}`);
 
     const pct = document.createElement('span');
     pct.className = 'audio-pct';
-    pct.textContent = `${slot[gainKey] ?? 100}%`;
 
     slider.addEventListener('input', () => {
       pct.textContent = `${slider.value}%`;
-      const dKey = `${slot.slot}:${kind}`;
+      const dKey = `${slotNum}:${kind}`;
       clearTimeout(audioDebounce.get(dKey));
       audioDebounce.set(dKey, setTimeout(() => {
-        apiRpc('mobileSetAudio', { slot: slot.slot, [gainKey]: Number(slider.value) })
+        apiRpc('mobileSetAudio', { slot: slotNum, [gainKey]: Number(slider.value) })
           .catch(err => window.iglooUI.toast(err.message, 'error'));
       }, 120));
     });
 
     row.append(lbl, muteBtn, slider, pct);
-    return row;
+    return { row, muteBtn, slider, pct };
   }
 
-  function unmountExistingPreview() {
-    povGrid.querySelectorAll('.slot-preview-wrap iframe').forEach((ifr) => {
+  function ensureCard(slotNum) {
+    if (cardEls.has(slotNum)) return cardEls.get(slotNum);
+
+    const card = document.createElement('article');
+    card.className = 'pov-card';
+
+    // Header
+    const head = document.createElement('div');
+    head.className = 'pov-card-head';
+
+    const idWrap = document.createElement('div');
+    idWrap.className = 'pov-slot-id';
+    const numEl = document.createElement('span');
+    numEl.className = 'pov-num';
+    numEl.textContent = `0${slotNum}`;
+    const titleEl = document.createElement('strong');
+    idWrap.append(numEl, titleEl);
+
+    const badgesEl = document.createElement('div');
+    badgesEl.className = 'pov-badges';
+    const livePill = document.createElement('span');
+    livePill.className = 'onair active';
+    livePill.textContent = 'ON AIR';
+    const transPill = document.createElement('span');
+    transPill.className = 'transport-pill';
+    badgesEl.append(livePill, transPill);
+
+    head.append(idWrap, badgesEl);
+
+    // Real-time multiview viewport
+    const viewport = document.createElement('div');
+    viewport.className = 'slot-live-viewport';
+    const frameHost = document.createElement('div');
+    frameHost.className = 'slot-frame-host';
+    const placeholderEl = document.createElement('div');
+    placeholderEl.className = 'slot-live-placeholder';
+    const clickLayer = document.createElement('button');
+    clickLayer.type = 'button';
+    clickLayer.className = 'slot-live-click-layer';
+    clickLayer.title = `Click to cut POV 0${slotNum} ON AIR`;
+    const clickHint = document.createElement('span');
+    clickHint.className = 'slot-click-hint';
+    clickLayer.appendChild(clickHint);
+    clickLayer.addEventListener('click', () => cutToSlot(slotNum));
+    viewport.append(frameHost, placeholderEl, clickLayer);
+
+    // Editable Player IGN & Team Tag
+    const identity = document.createElement('div');
+    identity.className = 'pov-identity';
+    const playerIn = document.createElement('input');
+    playerIn.placeholder = `Player ${slotNum} IGN`;
+    playerIn.maxLength = 32;
+    const teamIn = document.createElement('input');
+    teamIn.placeholder = 'TAG';
+    teamIn.maxLength = 8;
+
+    const saveIdentity = () => {
+      const slot = state?.slots?.find(s => s.slot === slotNum);
+      if (!slot) return;
+      if (playerIn.value.trim() === (slot.playerName || '') && teamIn.value.trim().toUpperCase() === (slot.teamAbbr || '')) return;
+      apiRpc('mobileUpdateSlot', {
+        slot: slotNum,
+        playerName: playerIn.value.trim(),
+        teamAbbr: teamIn.value.trim().toUpperCase()
+      }).catch(err => window.iglooUI.toast(err.message, 'error'));
+    };
+    playerIn.addEventListener('change', saveIdentity);
+    teamIn.addEventListener('change', saveIdentity);
+    identity.append(playerIn, teamIn);
+
+    // Token / Embed Strip OR P1 Telemetry
+    const casterStrip = document.createElement('div');
+    casterStrip.className = 'caster-strip';
+    const tokRow = document.createElement('div');
+    tokRow.className = 'caster-token-row';
+    const tokLbl = document.createElement('span');
+    tokLbl.className = 'caster-token-label';
+    const tokVal = document.createElement('span');
+    tokVal.className = 'caster-token-val';
+    tokRow.append(tokLbl, tokVal);
+    const miniBtns = document.createElement('div');
+    miniBtns.className = 'caster-mini-btns';
+    const genBtn = document.createElement('button');
+    genBtn.type = 'button';
+    genBtn.className = 'ghost';
+    genBtn.addEventListener('click', async () => {
       try {
-        ifr.src = 'about:blank';
-        ifr.remove();
-      } catch (_) {}
+        const res = await apiRpc('mobileGenerateToken', { slot: slotNum });
+        window.iglooUI.toast(`Generated Slot 0${slotNum} Token: ${res.token}`, 'ok', 2800);
+      } catch (err) {
+        window.iglooUI.toast(err.message, 'error');
+      }
     });
-  }
+    const copyTokBtn = document.createElement('button');
+    copyTokBtn.type = 'button';
+    copyTokBtn.className = 'subtle';
+    copyTokBtn.textContent = 'Copy Token';
+    copyTokBtn.addEventListener('click', () => {
+      const slot = state?.slots?.find(s => s.slot === slotNum);
+      if (slot?.whipToken) window.iglooUI.copy(slot.whipToken, copyTokBtn);
+    });
+    const copyUrlBtn = document.createElement('button');
+    copyUrlBtn.type = 'button';
+    copyUrlBtn.className = 'ghost';
+    copyUrlBtn.addEventListener('click', () => {
+      const slot = state?.slots?.find(s => s.slot === slotNum);
+      if (slot?.resolvedEmbedUrl) window.iglooUI.copy(slot.resolvedEmbedUrl, copyUrlBtn);
+    });
+    const toggleFeedBtn = document.createElement('button');
+    toggleFeedBtn.type = 'button';
+    toggleFeedBtn.className = 'ghost';
+    toggleFeedBtn.addEventListener('click', () => {
+      if (pausedCardSlots.has(slotNum)) pausedCardSlots.delete(slotNum);
+      else pausedCardSlots.add(slotNum);
+      scheduleRender();
+    });
+    miniBtns.append(genBtn, copyTokBtn, copyUrlBtn, toggleFeedBtn);
+    casterStrip.append(tokRow, miniBtns);
 
-  function renderGrid() {
-    if (!state) return;
-    renderProgramBar();
+    const p1Telemetry = document.createElement('div');
+    p1Telemetry.className = 'pov-telemetry';
+    const teleVals = [];
+    for (const label of ['Codec / Rate', 'FPS / RTT', 'Battery / Temp']) {
+      const c = document.createElement('div');
+      c.className = 'tele-cell';
+      const l = document.createElement('span');
+      l.className = 'tele-label';
+      l.textContent = label;
+      const v = document.createElement('span');
+      v.className = 'tele-val';
+      c.append(l, v);
+      p1Telemetry.appendChild(c);
+      teleVals.push(v);
+    }
 
-    const activeEl = document.activeElement;
-    const focusedKey = activeEl?.dataset?.focusKey || '';
+    // Audio rows
+    const audioBox = document.createElement('div');
+    audioBox.className = 'pov-audio';
+    const gameAudio = createAudioRow(slotNum, 'game', 'Stream', 'gameAudioMuted', 'gameAudioGain');
+    const micAudio = createAudioRow(slotNum, 'mic', 'Mic', 'micAudioMuted', 'micAudioGain');
+    audioBox.append(gameAudio.row, micAudio.row);
 
-    unmountExistingPreview();
+    // Actions
+    const actions = document.createElement('div');
+    actions.className = 'pov-actions';
+    const cutBtn = document.createElement('button');
+    cutBtn.type = 'button';
+    cutBtn.addEventListener('click', () => cutToSlot(slotNum));
 
-    povGrid.replaceChildren(...state.slots.map(slot => {
-      const isLive = state.activeSlot === slot.slot;
-      const badgeInfo = slotBadgeInfo(slot);
-      const card = document.createElement('article');
-      card.className = 'pov-card' + ((slot.connected || badgeInfo.ready) ? ' is-online' : '') + (isLive ? ' is-active' : '');
-
-      // Header
-      const head = document.createElement('div');
-      head.className = 'pov-card-head';
-
-      const idWrap = document.createElement('div');
-      idWrap.className = 'pov-slot-id';
-      const num = document.createElement('span');
-      num.className = 'pov-num';
-      num.textContent = `0${slot.slot}`;
-      const title = document.createElement('strong');
-      title.textContent = slot.playerName || slot.label;
-      idWrap.append(num, title);
-
-      const badges = document.createElement('div');
-      badges.className = 'pov-badges';
-      if (isLive) {
-        const livePill = document.createElement('span');
-        livePill.className = 'onair active';
-        livePill.textContent = 'ON AIR';
-        badges.appendChild(livePill);
-      }
-      const trans = document.createElement('span');
-      trans.className = `transport-pill ${badgeInfo.cls}`;
-      trans.textContent = badgeInfo.text;
-      badges.appendChild(trans);
-
-      head.append(idWrap, badges);
-
-      // Editable Player IGN & Team Tag
-      const identity = document.createElement('div');
-      identity.className = 'pov-identity';
-
-      const playerIn = document.createElement('input');
-      playerIn.placeholder = `Player ${slot.slot} IGN`;
-      playerIn.maxLength = 32;
-      playerIn.value = slot.playerName || '';
-      playerIn.dataset.focusKey = `player-${slot.slot}`;
-
-      const teamIn = document.createElement('input');
-      teamIn.placeholder = 'TAG';
-      teamIn.maxLength = 8;
-      teamIn.value = slot.teamAbbr || '';
-      teamIn.dataset.focusKey = `team-${slot.slot}`;
-
-      const saveIdentity = () => {
-        if (playerIn.value.trim() === (slot.playerName || '') && teamIn.value.trim().toUpperCase() === (slot.teamAbbr || '')) return;
-        apiRpc('mobileUpdateSlot', {
-          slot: slot.slot,
-          playerName: playerIn.value.trim(),
-          teamAbbr: teamIn.value.trim().toUpperCase()
-        }).catch(err => window.iglooUI.toast(err.message, 'error'));
-      };
-      playerIn.addEventListener('change', saveIdentity);
-      teamIn.addEventListener('change', saveIdentity);
-      identity.append(playerIn, teamIn);
-
-      // Middle Section: IglooCaster WHIP / Embed Strip OR P1 Telemetry
-      let midSection;
-      const mode = slot.ingestMode || 'whip';
-      if (mode === 'whip' || mode === 'embed') {
-        midSection = document.createElement('div');
-        midSection.className = 'caster-strip';
-
-        const tokRow = document.createElement('div');
-        tokRow.className = 'caster-token-row';
-
-        const tokLbl = document.createElement('span');
-        tokLbl.className = 'caster-token-label';
-        tokLbl.textContent = mode === 'whip' ? 'IglooCaster Token' : 'Embed Stream';
-
-        const tokVal = document.createElement('span');
-        const hasVal = mode === 'whip' ? Boolean(slot.whipToken) : Boolean(slot.resolvedEmbedUrl);
-        tokVal.className = 'caster-token-val' + (hasVal ? '' : ' is-empty');
-        tokVal.textContent = mode === 'whip'
-          ? (slot.whipToken || 'No token — click Generate')
-          : (slot.resolvedEmbedUrl || 'No embed URL set');
-
-        tokRow.append(tokLbl, tokVal);
-
-        const miniBtns = document.createElement('div');
-        miniBtns.className = 'caster-mini-btns';
-
-        if (mode === 'whip') {
-          const genBtn = document.createElement('button');
-          genBtn.type = 'button';
-          genBtn.className = 'ghost';
-          genBtn.textContent = slot.whipToken ? 'New Token' : 'Generate Token';
-          genBtn.addEventListener('click', async () => {
-            try {
-              const res = await apiRpc('mobileGenerateToken', { slot: slot.slot });
-              window.iglooUI.toast(`Generated Slot 0${slot.slot} Token: ${res.token}`, 'ok', 2800);
-            } catch (err) {
-              window.iglooUI.toast(err.message, 'error');
-            }
-          });
-          miniBtns.appendChild(genBtn);
-
-          if (slot.whipToken) {
-            const copyTokBtn = document.createElement('button');
-            copyTokBtn.type = 'button';
-            copyTokBtn.className = 'subtle';
-            copyTokBtn.textContent = 'Copy Token';
-            copyTokBtn.addEventListener('click', () => window.iglooUI.copy(slot.whipToken, copyTokBtn));
-            miniBtns.appendChild(copyTokBtn);
-          }
+    const auxBtn = document.createElement('button');
+    auxBtn.type = 'button';
+    auxBtn.className = 'ghost';
+    auxBtn.addEventListener('click', async () => {
+      const slot = state?.slots?.find(s => s.slot === slotNum);
+      if (!slot) return;
+      if ((slot.ingestMode || 'whip') === 'p1') {
+        try {
+          await apiRpc('mobileRequestKeyframe', { slot: slotNum });
+          window.iglooUI.toast(`Requested IDR keyframe from Slot 0${slotNum}.`, 'ok', 2000);
+        } catch (err) {
+          window.iglooUI.toast(err.message, 'error');
         }
-
-        if (slot.resolvedEmbedUrl) {
-          const copyUrlBtn = document.createElement('button');
-          copyUrlBtn.type = 'button';
-          copyUrlBtn.className = 'ghost';
-          copyUrlBtn.textContent = mode === 'whip' ? 'VDO URL' : 'Copy URL';
-          copyUrlBtn.addEventListener('click', () => window.iglooUI.copy(slot.resolvedEmbedUrl, copyUrlBtn));
-          miniBtns.appendChild(copyUrlBtn);
-
-          const monBtn = document.createElement('button');
-          monBtn.type = 'button';
-          monBtn.className = previewSlotNum === slot.slot ? 'primary' : 'ghost';
-          monBtn.textContent = previewSlotNum === slot.slot ? 'Close Monitor' : 'Monitor';
-          monBtn.title = 'Preview stream locally (Note: close before live match if not using Meshcast so OBS holds the P2P WHIP link)';
-          monBtn.addEventListener('click', () => {
-            previewSlotNum = previewSlotNum === slot.slot ? 0 : slot.slot;
-            renderGrid();
-          });
-          miniBtns.appendChild(monBtn);
-        }
-
-        midSection.append(tokRow, miniBtns);
-
-        if (previewSlotNum === slot.slot && slot.resolvedEmbedUrl) {
-          const prevWrap = document.createElement('div');
-          prevWrap.className = 'slot-preview-wrap';
-          const ifr = document.createElement('iframe');
-          ifr.allow = 'autoplay; fullscreen';
-          ifr.src = slot.resolvedEmbedUrl;
-          ifr.onload = () => {
-            try { ifr.contentWindow.postMessage({ mute: true, volume: 0 }, '*'); } catch (_) {}
-          };
-          prevWrap.appendChild(ifr);
-          midSection.appendChild(prevWrap);
-        }
-      } else {
-        midSection = document.createElement('div');
-        midSection.className = 'pov-telemetry';
-        const cells = [
-          ['Codec / Rate', slot.connected ? `${(slot.codec || 'h265').toUpperCase()} · ${formatBitrate(slot.bitrateKbps)}` : '—'],
-          ['FPS / RTT', slot.connected ? `${slot.fps || 0} fps · ${slot.rttMs || 0} ms` : '—'],
-          ['Battery / Temp', slot.batteryPct !== null ? `${slot.batteryPct}% · ${slot.tempC ?? '—'}°C` : '—']
-        ];
-        for (const [label, val] of cells) {
-          const c = document.createElement('div');
-          c.className = 'tele-cell';
-          const l = document.createElement('span');
-          l.className = 'tele-label';
-          l.textContent = label;
-          const v = document.createElement('span');
-          v.className = 'tele-val';
-          v.textContent = val;
-          c.append(l, v);
-          midSection.appendChild(c);
-        }
-      }
-
-      // Audio Mix Controls (Stream/Game Audio drives VDO.Ninja OBS postMessage + P1 Opus)
-      const audio = document.createElement('div');
-      audio.className = 'pov-audio';
-      audio.appendChild(
-        buildAudioRow(slot, 'game', mode === 'p1' ? 'Game' : 'Stream', 'gameAudioMuted', 'gameAudioGain')
-      );
-      if (mode === 'p1') {
-        audio.appendChild(buildAudioRow(slot, 'mic', 'Mic', 'micAudioMuted', 'micAudioGain'));
-      }
-
-      // Primary Slot Actions
-      const actions = document.createElement('div');
-      actions.className = 'pov-actions';
-
-      const cutBtn = document.createElement('button');
-      cutBtn.type = 'button';
-      cutBtn.className = isLive ? 'primary' : 'subtle';
-      cutBtn.textContent = isLive ? 'ON AIR (Active)' : `Cut to POV ${slot.slot}`;
-      cutBtn.addEventListener('click', () => cutToSlot(slot.slot));
-
-      const auxBtn = document.createElement('button');
-      auxBtn.type = 'button';
-      auxBtn.className = 'ghost';
-      if (mode === 'p1') {
-        auxBtn.title = 'Request immediate IDR keyframe from P1 phone encoder';
-        auxBtn.textContent = 'IDR';
-        auxBtn.addEventListener('click', async () => {
-          try {
-            await apiRpc('mobileRequestKeyframe', { slot: slot.slot });
-            window.iglooUI.toast(`Requested IDR keyframe from Slot 0${slot.slot}.`, 'ok', 2000);
-          } catch (err) {
-            window.iglooUI.toast(err.message, 'error');
-          }
-        });
       } else {
         const isArmed = slot.armed !== false;
-        auxBtn.title = isArmed ? 'Disarm slot to unload iframe from OBS RAM' : 'Arm slot in OBS 0ms switcher';
-        auxBtn.textContent = isArmed ? 'Armed' : 'Arm';
-        auxBtn.addEventListener('click', async () => {
-          try {
-            await apiRpc('mobileUpdateSlot', { slot: slot.slot, armed: !isArmed });
-          } catch (err) {
-            window.iglooUI.toast(err.message, 'error');
-          }
-        });
+        try {
+          await apiRpc('mobileUpdateSlot', { slot: slotNum, armed: !isArmed });
+        } catch (err) {
+          window.iglooUI.toast(err.message, 'error');
+        }
+      }
+    });
+
+    const setupBtn = document.createElement('button');
+    setupBtn.type = 'button';
+    setupBtn.className = 'ghost';
+    setupBtn.textContent = 'Setup';
+    setupBtn.addEventListener('click', () => {
+      const slot = state?.slots?.find(s => s.slot === slotNum);
+      if (slot) openSetupModal(slot);
+    });
+    actions.append(cutBtn, auxBtn, setupBtn);
+
+    card.append(head, viewport, identity, casterStrip, p1Telemetry, audioBox, actions);
+    povGrid.appendChild(card);
+
+    const refs = {
+      card, numEl, titleEl, livePill, transPill,
+      viewport, frameHost, placeholderEl, clickLayer, clickHint,
+      playerIn, teamIn,
+      casterStrip, tokLbl, tokVal, genBtn, copyTokBtn, copyUrlBtn, toggleFeedBtn,
+      p1Telemetry, teleVals,
+      gameAudio, micAudio,
+      cutBtn, auxBtn, setupBtn
+    };
+    cardEls.set(slotNum, refs);
+    return refs;
+  }
+
+  function reconcileCards() {
+    if (!state || !Array.isArray(state.slots)) return;
+
+    for (const slot of state.slots) {
+      const r = ensureCard(slot.slot);
+      const isLive = state.activeSlot === slot.slot;
+      const mode = slot.ingestMode || 'whip';
+      const badgeInfo = slotBadgeInfo(slot);
+      const isArmed = slot.armed !== false;
+      const url = slot.resolvedEmbedUrl ? String(slot.resolvedEmbedUrl) : '';
+
+      r.card.classList.toggle('is-online', Boolean(slot.connected || badgeInfo.ready));
+      r.card.classList.toggle('is-active', isLive);
+      r.titleEl.textContent = slot.playerName || slot.label;
+      r.livePill.hidden = !isLive;
+      r.transPill.className = `transport-pill ${badgeInfo.cls}`;
+      r.transPill.textContent = badgeInfo.text;
+      r.clickHint.textContent = isLive ? 'ON AIR' : `CUT TO POV 0${slot.slot}`;
+
+      // Keep active typing undisturbed
+      if (document.activeElement !== r.playerIn) r.playerIn.value = slot.playerName || '';
+      if (document.activeElement !== r.teamIn) r.teamIn.value = slot.teamAbbr || '';
+
+      // Reconcile per-card live multiview iframe
+      const isNonMeshcastWhip = mode === 'whip' && !slot.vdoMeshcast;
+      const heldByProgram = isLive && isNonMeshcastWhip;
+      const isPaused = pausedCardSlots.has(slot.slot);
+      const shouldMountCard = Boolean(url) && !document.hidden && multiviewEnabled && !isPaused && isArmed && !heldByProgram;
+
+      if (shouldMountCard) {
+        r.placeholderEl.hidden = true;
+        r.placeholderEl.classList.remove('is-onair-mirror');
+        const existing = cardMounts.get(slot.slot);
+        if (!existing || existing.url !== url) {
+          unmountCardFeed(slot.slot);
+          const iframe = document.createElement('iframe');
+          iframe.loading = 'lazy';
+          iframe.allow = 'autoplay; fullscreen';
+          iframe.setAttribute('referrerpolicy', 'no-referrer');
+          const created = { url, iframe, timer: 0 };
+          iframe.onload = () => {
+            applyIframeAudio(iframe, true, 0);
+            created.timer = setTimeout(() => applyIframeAudio(iframe, true, 0), 650);
+          };
+          iframe.src = url;
+          r.frameHost.appendChild(iframe);
+          cardMounts.set(slot.slot, created);
+        } else {
+          applyIframeAudio(existing.iframe, true, 0);
+        }
+      } else {
+        unmountCardFeed(slot.slot);
+        r.placeholderEl.hidden = false;
+        r.placeholderEl.classList.toggle('is-onair-mirror', heldByProgram);
+        if (heldByProgram) {
+          r.placeholderEl.textContent = 'ON AIR IN MAIN PROGRAM ↑';
+        } else if (mode === 'p1') {
+          r.placeholderEl.textContent = 'NATIVE P1 FEED (OBS ONLY)';
+        } else if (!url) {
+          r.placeholderEl.textContent = 'NO FEED — CLICK SETUP';
+        } else if (!isArmed) {
+          r.placeholderEl.textContent = 'DISARMED';
+        } else if (!multiviewEnabled) {
+          r.placeholderEl.textContent = 'MULTIVIEW OFF';
+        } else if (isPaused) {
+          r.placeholderEl.textContent = 'FEED PAUSED';
+        } else {
+          r.placeholderEl.textContent = 'FEED STANDBY';
+        }
       }
 
-      const setupBtn = document.createElement('button');
-      setupBtn.type = 'button';
-      setupBtn.className = 'ghost';
-      setupBtn.textContent = 'Setup';
-      setupBtn.addEventListener('click', () => openSetupModal(slot));
+      // Middle strip (token / embed vs P1 telemetry)
+      if (mode === 'whip' || mode === 'embed') {
+        r.casterStrip.hidden = false;
+        r.p1Telemetry.hidden = true;
+        r.tokLbl.textContent = mode === 'whip' ? 'IglooCaster Token' : 'Embed Stream';
+        const hasVal = mode === 'whip' ? Boolean(slot.whipToken) : Boolean(url);
+        r.tokVal.className = 'caster-token-val' + (hasVal ? '' : ' is-empty');
+        r.tokVal.textContent = mode === 'whip'
+          ? (slot.whipToken || 'No token — click Generate')
+          : (url || 'No embed URL set');
 
-      actions.append(cutBtn, auxBtn, setupBtn);
-      card.append(head, identity, midSection, audio, actions);
-      return card;
-    }));
+        r.genBtn.hidden = mode !== 'whip';
+        r.genBtn.textContent = slot.whipToken ? 'New Token' : 'Generate Token';
+        r.copyTokBtn.hidden = !(mode === 'whip' && slot.whipToken);
+        r.copyUrlBtn.hidden = !url;
+        r.copyUrlBtn.textContent = mode === 'whip' ? 'VDO URL' : 'Copy URL';
+        r.toggleFeedBtn.hidden = !url;
+        r.toggleFeedBtn.textContent = isPaused ? 'Show Feed' : 'Hide Feed';
+      } else {
+        r.casterStrip.hidden = true;
+        r.p1Telemetry.hidden = false;
+        r.teleVals[0].textContent = slot.connected ? `${(slot.codec || 'h265').toUpperCase()} · ${formatBitrate(slot.bitrateKbps)}` : '—';
+        r.teleVals[1].textContent = slot.connected ? `${slot.fps || 0} fps · ${slot.rttMs || 0} ms` : '—';
+        r.teleVals[2].textContent = slot.batteryPct !== null ? `${slot.batteryPct}% · ${slot.tempC ?? '—'}°C` : '—';
+      }
 
-    if (focusedKey) {
-      const restore = povGrid.querySelector(`[data-focus-key="${focusedKey}"]`);
-      if (restore) restore.focus();
+      // Audio controls
+      r.gameAudio.row.querySelector('.audio-label').textContent = mode === 'p1' ? 'Game' : 'Stream';
+      r.gameAudio.muteBtn.className = 'audio-mute' + (slot.gameAudioMuted ? ' is-muted' : '');
+      r.gameAudio.muteBtn.textContent = slot.gameAudioMuted ? 'Muted' : 'On';
+      if (document.activeElement !== r.gameAudio.slider) {
+        const g = slot.gameAudioGain ?? 100;
+        r.gameAudio.slider.value = String(g);
+        r.gameAudio.pct.textContent = `${g}%`;
+      }
+      r.micAudio.row.hidden = mode !== 'p1';
+      if (mode === 'p1') {
+        r.micAudio.muteBtn.className = 'audio-mute' + (slot.micAudioMuted ? ' is-muted' : '');
+        r.micAudio.muteBtn.textContent = slot.micAudioMuted ? 'Muted' : 'On';
+        if (document.activeElement !== r.micAudio.slider) {
+          const mg = slot.micAudioGain ?? 100;
+          r.micAudio.slider.value = String(mg);
+          r.micAudio.pct.textContent = `${mg}%`;
+        }
+      }
+
+      // Primary actions
+      r.cutBtn.className = isLive ? 'primary' : 'subtle';
+      r.cutBtn.textContent = isLive ? 'ON AIR (Active)' : `Cut to POV ${slot.slot}`;
+      if (mode === 'p1') {
+        r.auxBtn.title = 'Request immediate IDR keyframe from P1 phone encoder';
+        r.auxBtn.textContent = 'IDR';
+      } else {
+        r.auxBtn.title = isArmed ? 'Disarm slot to unload iframe from RAM' : 'Arm slot in OBS & Multiviewer';
+        r.auxBtn.textContent = isArmed ? 'Armed' : 'Arm';
+      }
     }
+  }
+
+  function reconcileAll() {
+    rafPending = false;
+    reconcileProgramMonitor();
+    reconcileCards();
+  }
+
+  function scheduleRender() {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(reconcileAll);
   }
 
   async function cutToSlot(slotNum) {
@@ -504,12 +747,12 @@
         const msg = JSON.parse(event.data);
         if ((msg.type === 'mobile_init' || msg.type === 'mobile_state') && msg.state) {
           state = msg.state;
-          renderGrid();
+          scheduleRender();
         } else if (msg.type === 'slot_telemetry' && state && msg.data) {
           const idx = state.slots.findIndex(s => s.slot === msg.slot);
           if (idx >= 0) {
             state.slots[idx] = { ...state.slots[idx], ...msg.data };
-            renderGrid();
+            scheduleRender();
           }
         }
       } catch (_) {}
@@ -525,6 +768,9 @@
     ws.addEventListener('close', onDisconnect);
     ws.addEventListener('error', () => { try { ws.close(); } catch (_) {} });
   }
+
+  document.addEventListener('visibilitychange', scheduleRender);
+  window.addEventListener('beforeunload', unmountAllIframes);
 
   // Keyboard Hotkeys 1-8 for instant POV cut, 0 to cut off air
   document.addEventListener('keydown', (e) => {
@@ -543,6 +789,28 @@
 
   copyObsOverlayBtn.addEventListener('click', (e) => {
     window.iglooUI.copy(buildObsOverlayUrl(0), e.currentTarget);
+  });
+
+  toggleProgramAudioBtn.addEventListener('click', () => {
+    programAudioMuted = !programAudioMuted;
+    const active = state?.activeSlot ? state.slots.find(s => s.slot === state.activeSlot) : null;
+    toggleProgramAudioBtn.textContent = `Program Audio: ${programAudioMuted ? 'Muted' : 'ON'}`;
+    if (programMount?.iframe) {
+      applyIframeAudio(programMount.iframe, programAudioMuted || Boolean(active?.gameAudioMuted), active?.gameAudioGain ?? 100);
+    }
+  });
+
+  fullscreenProgramBtn.addEventListener('click', () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      programViewport.requestFullscreen?.().catch(() => {});
+    }
+  });
+
+  toggleMultiviewBtn.addEventListener('click', () => {
+    multiviewEnabled = !multiviewEnabled;
+    scheduleRender();
   });
 
   toggleHudBtn.addEventListener('click', async () => {
@@ -669,7 +937,7 @@
         const body = await stRes.json();
         if (body?.state) {
           state = body.state;
-          renderGrid();
+          scheduleRender();
         }
       }
       connectSignal();
