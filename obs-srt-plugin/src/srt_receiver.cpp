@@ -6,6 +6,10 @@
 
 #include <util/platform.h>
 
+#ifdef _WIN32
+#include <dxgi.h>
+#endif
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -21,6 +25,40 @@ extern "C" {
 namespace igloo_srt {
 
 namespace {
+
+bool is_amd_polaris_gpu() {
+#ifdef _WIN32
+    IDXGIFactory1* factory = nullptr;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) || !factory) {
+        return false;
+    }
+
+    bool is_polaris = false;
+    for (UINT i = 0;; ++i) {
+        IDXGIAdapter1* adapter = nullptr;
+        if (factory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND || !adapter) {
+            break;
+        }
+
+        DXGI_ADAPTER_DESC1 desc = {};
+        if (SUCCEEDED(adapter->GetDesc1(&desc)) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
+            const UINT id = desc.DeviceId;
+            if (desc.VendorId == 0x1002 &&
+                ((id >= 0x67C0 && id <= 0x67FF) || (id >= 0x6980 && id <= 0x699F) || id == 0x6FDF)) {
+                is_polaris = true;
+            }
+            adapter->Release();
+            break;
+        }
+        adapter->Release();
+    }
+
+    factory->Release();
+    return is_polaris;
+#else
+    return false;
+#endif
+}
 
 enum AVPixelFormat choose_hw_pix_fmt(AVCodecContext* ctx, const enum AVPixelFormat* pix_fmts) {
     auto* target = static_cast<AVPixelFormat*>(ctx->opaque);
@@ -299,13 +337,20 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
             vdec = avcodec_alloc_context3(codec);
             if (vdec && avcodec_parameters_to_context(vdec, vs->codecpar) >= 0) {
                 // Critical low-latency decoder flags: NEVER use FF_THREAD_FRAME (adds 2-4 frames latency!)
-                vdec->flags |= AV_CODEC_FLAG_LOW_DELAY;
+                // Avoid AV_CODEC_FLAG_LOW_DELAY on HEVC to prevent MediaTek DPB reordering corruption.
+                if (codec->id != AV_CODEC_ID_HEVC) {
+                    vdec->flags |= AV_CODEC_FLAG_LOW_DELAY;
+                }
                 vdec->err_recognition = AV_EF_CAREFUL;
-                vdec->thread_count = 1;
-                vdec->thread_type = FF_THREAD_SLICE;
 
 #ifdef IGLOO_SRT_USE_D3D11VA
-                if (cfg.hw_decode) {
+                bool use_d3d11va = cfg.hw_decode;
+                if (use_d3d11va && codec->id == AV_CODEC_ID_HEVC && is_amd_polaris_gpu()) {
+                    use_d3d11va = false;
+                    blog(LOG_WARNING,
+                         "[igloohub-srt] AMD Polaris GPU (UVD 6.3) detected — bypassing D3D11VA for HEVC to prevent DPB smearing; using multi-threaded slice CPU decode");
+                }
+                if (use_d3d11va) {
                     for (int i = 0;; ++i) {
                         const AVCodecHWConfig* hw_cfg = avcodec_get_hw_config(codec, i);
                         if (!hw_cfg) break;
@@ -323,6 +368,13 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error
                     }
                 }
 #endif
+                if (hw_pix_fmt != AV_PIX_FMT_NONE) {
+                    vdec->thread_count = 1;
+                } else {
+                    vdec->thread_count = 0;
+                    vdec->thread_type = FF_THREAD_SLICE;
+                    blog(LOG_INFO, "[igloohub-srt] Using multi-threaded slice CPU decode for %s", codec->name);
+                }
                 if (avcodec_open2(vdec, codec, nullptr) < 0) {
                     blog(LOG_WARNING, "[igloohub-srt] Failed to open video decoder %s", codec->name);
                     avcodec_free_context(&vdec);
