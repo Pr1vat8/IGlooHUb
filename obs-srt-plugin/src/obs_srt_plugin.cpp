@@ -14,6 +14,7 @@ constexpr const char* PROP_MODE = "srt_mode";
 constexpr const char* PROP_HOST = "srt_host";
 constexpr const char* PROP_PORT = "srt_port";
 constexpr const char* PROP_LATENCY = "srt_latency_ms";
+constexpr const char* PROP_SMOOTH_BUFFER = "srt_smooth_buffer_ms";
 constexpr const char* PROP_STREAM_ID = "srt_stream_id";
 constexpr const char* PROP_PASSPHRASE = "srt_passphrase";
 constexpr const char* PROP_HW_DECODE = "srt_hw_decode";
@@ -36,7 +37,10 @@ igloo_srt::SrtReceiverConfig read_config(obs_data_t* settings) {
     cfg.port = static_cast<int>(obs_data_get_int(settings, PROP_PORT));
     if (cfg.port < 1024 || cfg.port > 65535) cfg.port = 9000;
     cfg.latency_ms = static_cast<int>(obs_data_get_int(settings, PROP_LATENCY));
-    if (cfg.latency_ms < 10) cfg.latency_ms = 20;
+    if (cfg.latency_ms < 10) cfg.latency_ms = 60;
+    cfg.smooth_buffer_ms = static_cast<int>(obs_data_get_int(settings, PROP_SMOOTH_BUFFER));
+    if (cfg.smooth_buffer_ms < 0) cfg.smooth_buffer_ms = 0;
+    if (cfg.smooth_buffer_ms > 500) cfg.smooth_buffer_ms = 500;
     const char* sid = obs_data_get_string(settings, PROP_STREAM_ID);
     cfg.stream_id = sid ? sid : "";
     const char* pass = obs_data_get_string(settings, PROP_PASSPHRASE);
@@ -55,7 +59,8 @@ void srt_source_defaults(obs_data_t* settings) {
     obs_data_set_default_int(settings, PROP_MODE, 0); // Listener
     obs_data_set_default_string(settings, PROP_HOST, "0.0.0.0");
     obs_data_set_default_int(settings, PROP_PORT, 9000);
-    obs_data_set_default_int(settings, PROP_LATENCY, 20);
+    obs_data_set_default_int(settings, PROP_LATENCY, 60);
+    obs_data_set_default_int(settings, PROP_SMOOTH_BUFFER, 60);
     obs_data_set_default_string(settings, PROP_STREAM_ID, "");
     obs_data_set_default_string(settings, PROP_PASSPHRASE, "");
     obs_data_set_default_bool(settings, PROP_HW_DECODE, true);
@@ -84,6 +89,14 @@ obs_properties_t* srt_source_properties(void*) {
     obs_properties_add_text(props, PROP_HOST, "Bind / Remote IP (0.0.0.0 for Listener)", OBS_TEXT_DEFAULT);
     obs_properties_add_int(props, PROP_PORT, "UDP Port (e.g. 9000, 9001, ...)", 1024, 65535, 1);
     obs_properties_add_int_slider(props, PROP_LATENCY, "SRT Latency (ms)", 10, 500, 5);
+    obs_property_t* smooth_prop = obs_properties_add_int_slider(
+        props, PROP_SMOOTH_BUFFER, "Smooth Buffer / Jitter Pacing (ms)", 0, 500, 10
+    );
+    obs_property_set_long_description(
+        smooth_prop,
+        "0 ms = unbuffered lowest latency; 50-120 ms = smooth consistent low latency; "
+        "150-300 ms = maximum Wi-Fi stability."
+    );
     obs_properties_add_text(props, PROP_STREAM_ID, "Stream ID (Optional, Caller mode)", OBS_TEXT_DEFAULT);
     obs_properties_add_text(props, PROP_PASSPHRASE, "Passphrase (Optional, 10-79 chars)", OBS_TEXT_PASSWORD);
     obs_properties_add_bool(props, PROP_HW_DECODE, "Hardware Decoding (D3D11VA)");
@@ -97,8 +110,10 @@ obs_properties_t* srt_source_properties(void*) {
 void* srt_source_create(obs_data_t* settings, obs_source_t* source) {
     auto* ctx = new SrtSourceContext();
     ctx->source = source;
+    const igloo_srt::SrtReceiverConfig cfg = read_config(settings);
+    obs_source_set_async_unbuffered(ctx->source, cfg.smooth_buffer_ms == 0);
     ctx->receiver = std::make_unique<igloo_srt::SrtReceiver>(source);
-    ctx->receiver->start(read_config(settings));
+    ctx->receiver->start(cfg);
     return ctx;
 }
 
@@ -114,7 +129,9 @@ void srt_source_destroy(void* data) {
 void srt_source_update(void* data, obs_data_t* settings) {
     auto* ctx = static_cast<SrtSourceContext*>(data);
     if (!ctx || !ctx->receiver) return;
-    ctx->receiver->start(read_config(settings));
+    const igloo_srt::SrtReceiverConfig cfg = read_config(settings);
+    obs_source_set_async_unbuffered(ctx->source, cfg.smooth_buffer_ms == 0);
+    ctx->receiver->start(cfg);
 }
 
 obs_source_info make_srt_source_info() {

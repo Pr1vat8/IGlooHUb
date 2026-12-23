@@ -77,7 +77,65 @@ enum video_range_type to_obs_range(AVColorRange range, AVPixelFormat fmt) {
     return VIDEO_RANGE_PARTIAL;
 }
 
+AVCodecContext* open_audio_decoder(AVStream* as) {
+    if (!as || !as->codecpar) return nullptr;
+    const AVCodec* acodec = avcodec_find_decoder(as->codecpar->codec_id);
+    if (!acodec) {
+        blog(LOG_WARNING, "[igloohub-srt] No decoder found for audio codec id %d",
+             static_cast<int>(as->codecpar->codec_id));
+        return nullptr;
+    }
+    AVCodecContext* adec = avcodec_alloc_context3(acodec);
+    if (!adec) return nullptr;
+
+    if (avcodec_parameters_to_context(adec, as->codecpar) < 0) {
+        blog(LOG_WARNING, "[igloohub-srt] Failed to copy audio codec parameters for %s", acodec->name);
+        avcodec_free_context(&adec);
+        return nullptr;
+    }
+
+    // Opus-in-MPEG-TS often omits channel layout and sample rate in PMT headers
+    if (adec->ch_layout.nb_channels <= 0) {
+        av_channel_layout_uninit(&adec->ch_layout);
+        av_channel_layout_default(&adec->ch_layout, 2);
+    }
+    if (adec->sample_rate <= 0) {
+        adec->sample_rate = 48000;
+    }
+
+    if (avcodec_open2(adec, acodec, nullptr) < 0) {
+        blog(LOG_WARNING, "[igloohub-srt] Failed to open audio decoder %s", acodec->name);
+        avcodec_free_context(&adec);
+        return nullptr;
+    }
+
+    blog(LOG_INFO, "[igloohub-srt] Opened audio decoder %s (%d Hz, %d ch)",
+         acodec->name, adec->sample_rate, adec->ch_layout.nb_channels);
+    return adec;
+}
+
 } // namespace
+
+std::string SrtReceiver::sanitize_host(const std::string& raw) {
+    size_t start = 0;
+    size_t end = raw.size();
+    while (start < end && (raw[start] == ' ' || raw[start] == '\t' || raw[start] == '\r' || raw[start] == '\n')) {
+        ++start;
+    }
+    while (end > start && (raw[end - 1] == ' ' || raw[end - 1] == '\t' || raw[end - 1] == '\r' || raw[end - 1] == '\n')) {
+        --end;
+    }
+    std::string host = raw.substr(start, end - start);
+    if (host.empty()) return "0.0.0.0";
+
+    // Strip accidental ":port" suffix from IPv4 addresses or hostnames (leave IPv6 untouched)
+    const size_t first_colon = host.find(':');
+    if (first_colon != std::string::npos && first_colon == host.rfind(':')) {
+        host = host.substr(0, first_colon);
+        if (host.empty()) return "0.0.0.0";
+    }
+    return host;
+}
 
 SrtReceiver::SrtReceiver(obs_source_t* source) : source_(source) {}
 
@@ -123,7 +181,7 @@ int SrtReceiver::interrupt_cb(void* opaque) {
 }
 
 std::string SrtReceiver::build_srt_url(const SrtReceiverConfig& cfg) const {
-    const std::string host = cfg.host.empty() ? "0.0.0.0" : cfg.host;
+    const std::string host = sanitize_host(cfg.host);
     const int port = std::clamp(cfg.port, 1024, 65535);
     const int latency_us = std::clamp(cfg.latency_ms, 10, 2000) * 1000;
 
@@ -154,7 +212,8 @@ void SrtReceiver::worker_loop() {
         }
         restart_requested_.store(false, std::memory_order_release);
 
-        const bool had_frames = run_session(cfg);
+        bool had_bind_error = false;
+        const bool had_frames = run_session(cfg, &had_bind_error);
         connected_.store(false, std::memory_order_relaxed);
 
         if (!cfg.hold_last_frame && source_) {
@@ -163,8 +222,8 @@ void SrtReceiver::worker_loop() {
 
         if (!running_.load(std::memory_order_acquire)) break;
 
-        // Instant re-listen after an active session ends, short backoff if bind/connect failed
-        const int sleep_ms = had_frames ? 50 : 250;
+        // Instant re-listen after an active session ends; 500ms backoff on genuine bind/socket errors
+        const int sleep_ms = had_frames ? 50 : (had_bind_error ? 500 : 200);
         for (int waited = 0; waited < sleep_ms && running_.load(std::memory_order_relaxed); waited += 25) {
             if (restart_requested_.load(std::memory_order_relaxed)) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(25));
@@ -172,10 +231,13 @@ void SrtReceiver::worker_loop() {
     }
 }
 
-bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
+bool SrtReceiver::run_session(const SrtReceiverConfig& cfg, bool* had_bind_error) {
+    if (had_bind_error) *had_bind_error = false;
+
     const std::string url = build_srt_url(cfg);
-    blog(LOG_INFO, "[igloohub-srt] Opening %s (hw=%d, audio=%d)",
-         url.c_str(), cfg.hw_decode ? 1 : 0, cfg.enable_audio ? 1 : 0);
+    blog(LOG_INFO, "[igloohub-srt] Opening %s (hw=%d, audio=%d, smooth_buffer=%dms)",
+         url.c_str(), cfg.hw_decode ? 1 : 0, cfg.enable_audio ? 1 : 0,
+         std::clamp(cfg.smooth_buffer_ms, 0, 500));
 
     AVFormatContext* fmt_ctx = avformat_alloc_context();
     if (!fmt_ctx) return false;
@@ -187,8 +249,8 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
     AVDictionary* opts = nullptr;
     av_dict_set(&opts, "fflags", "nobuffer+discardcorrupt", 0);
     av_dict_set(&opts, "flags", "low_delay", 0);
-    av_dict_set(&opts, "probesize", "65536", 0);
-    av_dict_set(&opts, "analyzeduration", "150000", 0);
+    av_dict_set(&opts, "probesize", "131072", 0);
+    av_dict_set(&opts, "analyzeduration", "350000", 0);
     av_dict_set(&opts, "max_delay", "0", 0);
     av_dict_set(&opts, "reorder_queue_size", "0", 0);
 
@@ -198,17 +260,22 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
 
     if (ret < 0) {
         if (running_.load(std::memory_order_relaxed) && !restart_requested_.load(std::memory_order_relaxed)) {
-            char errbuf[128] = {};
-            av_strerror(ret, errbuf, sizeof(errbuf));
-            blog(LOG_WARNING, "[igloohub-srt] Listener/open returned (%d: %s), re-listening...", ret, errbuf);
+            if (ret == -138 || ret == AVERROR(ETIMEDOUT)) {
+                blog(LOG_DEBUG, "[igloohub-srt] Idle listen poll timed out, re-listening...");
+            } else {
+                if (had_bind_error) *had_bind_error = true;
+                char errbuf[128] = {};
+                av_strerror(ret, errbuf, sizeof(errbuf));
+                blog(LOG_WARNING, "[igloohub-srt] Listener/open error (%d: %s), retrying...", ret, errbuf);
+            }
         }
         avformat_free_context(fmt_ctx);
         return false;
     }
 
-    // Minimal stream info probe (150ms cap) to grab video/audio codec parameters
-    fmt_ctx->probesize = 65536;
-    fmt_ctx->max_analyze_duration = 150000;
+    // Brief probe (350ms cap, 128KB) so both video and audio PIDs in MPEG-TS PAT/PMT are found
+    fmt_ctx->probesize = 131072;
+    fmt_ctx->max_analyze_duration = 350000;
     ret = avformat_find_stream_info(fmt_ctx, nullptr);
     if (ret < 0) {
         blog(LOG_WARNING, "[igloohub-srt] avformat_find_stream_info failed (%d)", ret);
@@ -266,18 +333,14 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
 
     AVCodecContext* adec = nullptr;
     SwrContext* swr = nullptr;
+    int swr_in_rate = 0;
+    int swr_in_fmt = -1;
+    int swr_in_ch = 0;
+
     if (audio_stream_idx >= 0) {
-        AVStream* as = fmt_ctx->streams[audio_stream_idx];
-        const AVCodec* acodec = avcodec_find_decoder(as->codecpar->codec_id);
-        if (acodec) {
-            adec = avcodec_alloc_context3(acodec);
-            if (adec && avcodec_parameters_to_context(adec, as->codecpar) >= 0) {
-                if (avcodec_open2(adec, acodec, nullptr) < 0) {
-                    blog(LOG_WARNING, "[igloohub-srt] Failed to open audio decoder %s", acodec->name);
-                    avcodec_free_context(&adec);
-                }
-            }
-        }
+        adec = open_audio_decoder(fmt_ctx->streams[audio_stream_idx]);
+    } else if (cfg.enable_audio) {
+        blog(LOG_INFO, "[igloohub-srt] Audio stream not yet present at connect; watching for late audio PID");
     }
 
     AVPacket* pkt = av_packet_alloc();
@@ -288,14 +351,27 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
     std::vector<float> audio_l;
     std::vector<float> audio_r;
 
+    const uint64_t buffer_ns = static_cast<uint64_t>(std::clamp(cfg.smooth_buffer_ms, 0, 500)) * 1000000ULL;
+    const uint64_t drift_guard_ns = std::max<uint64_t>(60000000ULL, buffer_ns + 40000000ULL);
+    const AVRational ns_base{1, 1000000000};
+
+    bool video_pts_init = false;
+    int64_t video_pts_offset_ns = 0;
+    uint64_t last_video_ts = 0;
+    uint64_t next_audio_ts = 0;
+
     bool had_frames = false;
-    uint64_t frame_count = 0;
+    bool audio_active_logged = false;
+    int audio_err_logs = 0;
+    uint64_t video_frames = 0;
+    uint64_t audio_frames = 0;
 
     if (vdec || adec) {
         connected_.store(true, std::memory_order_relaxed);
-        blog(LOG_INFO, "[igloohub-srt] Stream connected (video=%s, audio=%s)",
+        blog(LOG_INFO, "[igloohub-srt] Stream connected (video=%s, audio=%s, smooth_buffer=%dms)",
              vdec ? vdec->codec->name : "none",
-             adec ? adec->codec->name : "none");
+             adec ? adec->codec->name : "none",
+             std::clamp(cfg.smooth_buffer_ms, 0, 500));
     }
 
     while (running_.load(std::memory_order_relaxed) &&
@@ -304,6 +380,20 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
         if (ret < 0) {
             if (ret == AVERROR(EAGAIN)) continue;
             break;
+        }
+
+        // Dynamic late audio stream discovery (when audio PMT/packets arrive after initial probe)
+        if (cfg.enable_audio && !adec && pkt->stream_index >= 0 &&
+            pkt->stream_index < static_cast<int>(fmt_ctx->nb_streams)) {
+            AVStream* cand = fmt_ctx->streams[pkt->stream_index];
+            if (cand && cand->codecpar && cand->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
+                audio_stream_idx = pkt->stream_index;
+                adec = open_audio_decoder(cand);
+                if (adec) {
+                    connected_.store(true, std::memory_order_relaxed);
+                    blog(LOG_INFO, "[igloohub-srt] Attached late audio stream idx=%d", audio_stream_idx);
+                }
+            }
         }
 
         if (pkt->stream_index == video_stream_idx && vdec) {
@@ -315,8 +405,11 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
                         if (av_hwframe_transfer_data(sw_frame, frame, 0) == 0) {
                             sw_frame->color_range = frame->color_range;
                             sw_frame->colorspace = frame->colorspace;
+                            sw_frame->pts = frame->pts;
+                            sw_frame->best_effort_timestamp = frame->best_effort_timestamp;
                             out = sw_frame;
                         } else {
+                            av_frame_unref(frame);
                             continue;
                         }
                     }
@@ -324,11 +417,44 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
                     const auto av_fmt = static_cast<AVPixelFormat>(out->format);
                     const enum video_format obs_fmt = to_obs_video_format(av_fmt);
                     if (obs_fmt != VIDEO_FORMAT_NONE && source_) {
+                        const uint64_t target_now = os_gettime_ns() + buffer_ns;
+                        uint64_t ts = target_now;
+
+                        AVStream* vs = fmt_ctx->streams[video_stream_idx];
+                        int64_t pts = (out->best_effort_timestamp != AV_NOPTS_VALUE)
+                            ? out->best_effort_timestamp
+                            : pkt->pts;
+
+                        if (pts != AV_NOPTS_VALUE && vs && vs->time_base.den > 0) {
+                            const int64_t dev_ns = av_rescale_q(pts, vs->time_base, ns_base);
+                            if (!video_pts_init) {
+                                video_pts_offset_ns = static_cast<int64_t>(target_now) - dev_ns;
+                                video_pts_init = true;
+                                ts = target_now;
+                            } else {
+                                int64_t mapped = dev_ns + video_pts_offset_ns;
+                                const int64_t diff = static_cast<int64_t>(target_now) - mapped;
+                                if (diff > static_cast<int64_t>(drift_guard_ns) ||
+                                    diff < -static_cast<int64_t>(drift_guard_ns)) {
+                                    video_pts_offset_ns = static_cast<int64_t>(target_now) - dev_ns;
+                                    mapped = static_cast<int64_t>(target_now);
+                                } else {
+                                    video_pts_offset_ns += diff / 100;
+                                }
+                                ts = (mapped > 0) ? static_cast<uint64_t>(mapped) : target_now;
+                            }
+                        }
+
+                        if (ts <= last_video_ts) {
+                            ts = last_video_ts + 1000000ULL;
+                        }
+                        last_video_ts = ts;
+
                         struct obs_source_frame obs_f{};
                         obs_f.width = static_cast<uint32_t>(out->width);
                         obs_f.height = static_cast<uint32_t>(out->height);
                         obs_f.format = obs_fmt;
-                        obs_f.timestamp = os_gettime_ns(); // Zero-buffer live wall-clock output!
+                        obs_f.timestamp = ts;
                         obs_f.full_range = (to_obs_range(out->color_range, av_fmt) == VIDEO_RANGE_FULL);
 
                         const enum video_colorspace cs = to_obs_colorspace(out->colorspace, out->height);
@@ -345,19 +471,34 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
 
                         obs_source_output_video(source_, &obs_f);
                         had_frames = true;
-                        ++frame_count;
+                        ++video_frames;
                     }
                     av_frame_unref(frame);
                 }
             }
         } else if (pkt->stream_index == audio_stream_idx && adec && source_) {
-            if (avcodec_send_packet(adec, pkt) == 0) {
+            const int send_ret = avcodec_send_packet(adec, pkt);
+            if (send_ret < 0 && send_ret != AVERROR(EAGAIN)) {
+                if (audio_err_logs < 5) {
+                    char errbuf[128] = {};
+                    av_strerror(send_ret, errbuf, sizeof(errbuf));
+                    blog(LOG_WARNING, "[igloohub-srt] avcodec_send_packet(audio) failed (%d: %s)", send_ret, errbuf);
+                    ++audio_err_logs;
+                }
+            } else {
                 while (avcodec_receive_frame(adec, aframe) == 0) {
-                    if (!swr) {
+                    const int in_rate = aframe->sample_rate > 0 ? aframe->sample_rate : 48000;
+                    const int in_fmt = aframe->format;
+                    const int in_ch = aframe->ch_layout.nb_channels > 0 ? aframe->ch_layout.nb_channels : 2;
+
+                    if (!swr || swr_in_rate != in_rate || swr_in_fmt != in_fmt || swr_in_ch != in_ch) {
+                        if (swr) swr_free(&swr);
                         AVChannelLayout out_layout = AV_CHANNEL_LAYOUT_STEREO;
-                        AVChannelLayout in_layout = aframe->ch_layout;
-                        if (in_layout.nb_channels <= 0) {
-                            av_channel_layout_default(&in_layout, 2);
+                        AVChannelLayout in_layout{};
+                        if (aframe->ch_layout.nb_channels > 0) {
+                            av_channel_layout_copy(&in_layout, &aframe->ch_layout);
+                        } else {
+                            av_channel_layout_default(&in_layout, in_ch);
                         }
                         if (swr_alloc_set_opts2(
                                 &swr,
@@ -365,20 +506,27 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
                                 AV_SAMPLE_FMT_FLTP,
                                 48000,
                                 &in_layout,
-                                static_cast<AVSampleFormat>(aframe->format),
-                                aframe->sample_rate > 0 ? aframe->sample_rate : 48000,
+                                static_cast<AVSampleFormat>(in_fmt),
+                                in_rate,
                                 0,
                                 nullptr) < 0 ||
                             swr_init(swr) < 0) {
+                            blog(LOG_WARNING, "[igloohub-srt] Failed to initialize SwrContext (%d Hz, %d ch, fmt=%d)",
+                                 in_rate, in_ch, in_fmt);
                             swr_free(&swr);
+                        } else {
+                            swr_in_rate = in_rate;
+                            swr_in_fmt = in_fmt;
+                            swr_in_ch = in_ch;
                         }
+                        av_channel_layout_uninit(&in_layout);
                     }
 
                     if (swr) {
                         const int max_out = static_cast<int>(av_rescale_rnd(
-                            swr_get_delay(swr, aframe->sample_rate > 0 ? aframe->sample_rate : 48000) + aframe->nb_samples,
+                            swr_get_delay(swr, in_rate) + aframe->nb_samples,
                             48000,
-                            aframe->sample_rate > 0 ? aframe->sample_rate : 48000,
+                            in_rate,
                             AV_ROUND_UP
                         ));
                         if (max_out > 0) {
@@ -398,6 +546,24 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
                                 aframe->nb_samples
                             );
                             if (out_samples > 0) {
+                                const uint64_t target_now = os_gettime_ns() + buffer_ns;
+                                if (next_audio_ts == 0 ||
+                                    target_now > next_audio_ts + drift_guard_ns ||
+                                    next_audio_ts > target_now + drift_guard_ns) {
+                                    next_audio_ts = target_now;
+                                } else {
+                                    const int64_t drift = static_cast<int64_t>(target_now) -
+                                                          static_cast<int64_t>(next_audio_ts);
+                                    const int64_t nudge = drift / 200;
+                                    if (nudge < 0 && static_cast<uint64_t>(-nudge) >= next_audio_ts) {
+                                        next_audio_ts = target_now;
+                                    } else {
+                                        next_audio_ts = static_cast<uint64_t>(
+                                            static_cast<int64_t>(next_audio_ts) + nudge
+                                        );
+                                    }
+                                }
+
                                 struct obs_source_audio obs_a{};
                                 obs_a.data[0] = out_planes[0];
                                 obs_a.data[1] = out_planes[1];
@@ -405,8 +571,20 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
                                 obs_a.speakers = SPEAKERS_STEREO;
                                 obs_a.format = AUDIO_FORMAT_FLOAT_PLANAR;
                                 obs_a.samples_per_sec = 48000;
-                                obs_a.timestamp = os_gettime_ns();
+                                obs_a.timestamp = next_audio_ts;
                                 obs_source_output_audio(source_, &obs_a);
+
+                                next_audio_ts += static_cast<uint64_t>(out_samples) * 1000000000ULL / 48000ULL;
+                                ++audio_frames;
+                                had_frames = true;
+
+                                if (!audio_active_logged) {
+                                    audio_active_logged = true;
+                                    const char* fmt_name = av_get_sample_fmt_name(static_cast<AVSampleFormat>(in_fmt));
+                                    blog(LOG_INFO,
+                                         "[igloohub-srt] Audio active: %s (%d Hz, %d ch, fmt=%s -> 48000 Hz stereo FLTP)",
+                                         adec->codec->name, in_rate, in_ch, fmt_name ? fmt_name : "unknown");
+                                }
                             }
                         }
                     }
@@ -419,8 +597,9 @@ bool SrtReceiver::run_session(const SrtReceiverConfig& cfg) {
     }
 
     if (had_frames) {
-        blog(LOG_INFO, "[igloohub-srt] Session ended after %llu video frames",
-             static_cast<unsigned long long>(frame_count));
+        blog(LOG_INFO, "[igloohub-srt] Session ended after %llu video frames, %llu audio frames",
+             static_cast<unsigned long long>(video_frames),
+             static_cast<unsigned long long>(audio_frames));
     }
 
     av_packet_free(&pkt);

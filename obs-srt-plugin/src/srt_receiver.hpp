@@ -20,7 +20,8 @@ struct SrtReceiverConfig {
     SrtMode mode = SrtMode::Listener;
     std::string host = "0.0.0.0";
     int port = 9000;
-    int latency_ms = 20;
+    int latency_ms = 60;
+    int smooth_buffer_ms = 60;
     std::string stream_id;
     std::string passphrase;
     bool hw_decode = true;
@@ -42,9 +43,11 @@ public:
 
     bool is_connected() const { return connected_.load(std::memory_order_relaxed); }
 
+    static std::string sanitize_host(const std::string& raw);
+
 private:
     void worker_loop();
-    bool run_session(const SrtReceiverConfig& cfg);
+    bool run_session(const SrtReceiverConfig& cfg, bool* had_bind_error);
     std::string build_srt_url(const SrtReceiverConfig& cfg) const;
 
     static int interrupt_cb(void* opaque);
