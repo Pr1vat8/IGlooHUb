@@ -680,9 +680,11 @@ export async function createIglooServer(options = {}) {
         );
         const peerId = crypto.randomUUID();
         const role = url.searchParams.get('role') || 'dashboard';
+        const clientId = url.searchParams.get('cid') || '';
         try {
           tenant.playerPov.registerPeer(peerId, {
             role,
+            clientId,
             send: (msg) => socket.write(encodeWsFrame(msg))
           });
         } catch (err) {
@@ -724,10 +726,12 @@ export async function createIglooServer(options = {}) {
         const peerId = crypto.randomUUID();
         const role = url.searchParams.get('role') || 'dashboard';
         const slot = Number(url.searchParams.get('slot') || 0);
+        const clientId = url.searchParams.get('cid') || '';
         try {
           tenant.mobile.registerPeer(peerId, {
             role,
             slot,
+            clientId,
             send: (msg) => socket.write(encodeWsFrame(msg))
           });
         } catch (err) {
@@ -774,9 +778,11 @@ export async function createIglooServer(options = {}) {
         );
         const peerId = crypto.randomUUID();
         const role = url.searchParams.get('role') || 'dashboard';
+        const clientId = url.searchParams.get('cid') || '';
         try {
           tenant.playerPov.registerPeer(peerId, {
             role,
+            clientId,
             send: (msg) => socket.write(encodeWsFrame(msg))
           });
         } catch (err) {

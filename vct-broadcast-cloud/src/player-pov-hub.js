@@ -190,8 +190,18 @@ export function createPlayerPovHub({ loadState, saveState } = {}) {
   let standbyPool = true;
   let initialized = false;
 
-  // id -> { id, role: 'dashboard' | 'viewer', send: (str) => void }
+  // id -> { id, role: 'dashboard' | 'viewer', clientId: string, lastSeenAt: number, send: (str) => void }
   const peers = new Map();
+  const STALE_PEER_MS = 75000;
+
+  function pruneStalePeers() {
+    const now = Date.now();
+    for (const [id, p] of peers.entries()) {
+      if (now - (p.lastSeenAt || now) > STALE_PEER_MS) {
+        peers.delete(id);
+      }
+    }
+  }
 
   function ensureRoomName() {
     if (!roomName) roomName = generateRoomName();
@@ -342,9 +352,18 @@ export function createPlayerPovHub({ loadState, saveState } = {}) {
     broadcast({ type: 'player_pov_state', state: snapshot() });
   }
 
-  function registerPeer(id, { role = 'dashboard', send }) {
+  function registerPeer(id, { role = 'dashboard', clientId = '', send }) {
     const cleanRole = role === 'viewer' ? 'viewer' : 'dashboard';
-    const peer = { id, role: cleanRole, send };
+    const cleanClientId = String(clientId || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 48);
+    pruneStalePeers();
+    if (cleanClientId) {
+      for (const [oldId, oldPeer] of peers.entries()) {
+        if (oldPeer.role === cleanRole && oldPeer.clientId === cleanClientId) {
+          peers.delete(oldId);
+        }
+      }
+    }
+    const peer = { id, role: cleanRole, clientId: cleanClientId, lastSeenAt: Date.now(), send };
     peers.set(id, peer);
     sendTo(peer, { type: 'player_pov_init', role: cleanRole, state: snapshot() });
     broadcastState();
@@ -394,6 +413,7 @@ export function createPlayerPovHub({ loadState, saveState } = {}) {
   async function handleMessage(id, rawText) {
     const peer = peers.get(id);
     if (!peer) return;
+    peer.lastSeenAt = Date.now();
     let msg;
     try {
       msg = JSON.parse(rawText);

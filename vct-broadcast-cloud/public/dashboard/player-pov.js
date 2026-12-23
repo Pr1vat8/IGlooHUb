@@ -69,6 +69,20 @@
   let ws = null;
   let reconnectTimer = null;
   let pingTimer = null;
+  let wsFailures = 0;
+
+  function getTabClientId() {
+    try {
+      let cid = sessionStorage.getItem('igloohub_tab_cid');
+      if (!cid) {
+        cid = (crypto.randomUUID ? crypto.randomUUID() : `tab_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+        sessionStorage.setItem('igloohub_tab_cid', cid);
+      }
+      return cid;
+    } catch (_) {
+      return '';
+    }
+  }
 
   const pausedCardSlots = new Set();
   const audioDebounce = new Map();
@@ -765,9 +779,13 @@
     clearTimeout(reconnectTimer);
     clearInterval(pingTimer);
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${proto}//${location.host}/api/player-pov/signal?role=dashboard`);
+    const cid = getTabClientId();
+    const q = new URLSearchParams({ role: 'dashboard' });
+    if (cid) q.set('cid', cid);
+    ws = new WebSocket(`${proto}//${location.host}/api/player-pov/signal?${q.toString()}`);
 
     ws.addEventListener('open', () => {
+      wsFailures = 0;
       signalStatus.textContent = '';
       const dot = document.createElement('i');
       signalStatus.append(dot, 'HUB LIVE');
@@ -790,9 +808,21 @@
 
     const onDisconnect = () => {
       clearInterval(pingTimer);
+      wsFailures += 1;
       signalStatus.textContent = '';
       const dot = document.createElement('i');
       signalStatus.append(dot, 'RECONNECTING...');
+      if (wsFailures >= 2) {
+        fetch('/api/auth/me', { cache: 'no-store' })
+          .then(r => r.json().catch(() => null))
+          .then(data => {
+            if (data && data.authenticated === false) {
+              if (window.top) window.top.location.href = '/login.html';
+              else location.href = '/login.html';
+            }
+          })
+          .catch(() => {});
+      }
       reconnectTimer = setTimeout(connectSignal, 2000);
     };
     ws.addEventListener('close', onDisconnect);

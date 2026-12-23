@@ -305,12 +305,13 @@ export class BroadcastHubDO {
     if (pathname === '/api/mobile/signal' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
       const role = url.searchParams.get('role') || 'dashboard';
       const slot = Number(url.searchParams.get('slot') || 0);
+      const clientId = url.searchParams.get('cid') || '';
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       server.accept();
       const peerId = crypto.randomUUID();
       try {
-        this.mobile.registerPeer(peerId, { role, slot, send: (msg) => server.send(msg) });
+        this.mobile.registerPeer(peerId, { role, slot, clientId, send: (msg) => server.send(msg) });
       } catch (err) {
         server.send(JSON.stringify({ type: 'error', error: err.message }));
         server.close(1008, err.message);
@@ -334,12 +335,13 @@ export class BroadcastHubDO {
     // Player POV (VDO.Ninja) Switcher WebSocket & State
     if (pathname === '/api/player-pov/signal' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
       const role = url.searchParams.get('role') || 'dashboard';
+      const clientId = url.searchParams.get('cid') || '';
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       server.accept();
       const peerId = crypto.randomUUID();
       try {
-        this.playerPov.registerPeer(peerId, { role, send: (msg) => server.send(msg) });
+        this.playerPov.registerPeer(peerId, { role, clientId, send: (msg) => server.send(msg) });
       } catch (err) {
         server.send(JSON.stringify({ type: 'error', error: err.message }));
         server.close(1008, err.message);
@@ -478,7 +480,14 @@ export class BroadcastHubDO {
 async function resolveAuthUser(request, authStub) {
   const authCheckUrl = new URL(request.url);
   authCheckUrl.pathname = '/api/auth/me';
-  const res = await authStub.fetch(new Request(authCheckUrl.toString(), { headers: request.headers }));
+  const authHeaders = new Headers();
+  const cookie = request.headers.get('cookie');
+  const authorization = request.headers.get('authorization');
+  const iglooKey = request.headers.get('x-igloo-key');
+  if (cookie) authHeaders.set('cookie', cookie);
+  if (authorization) authHeaders.set('authorization', authorization);
+  if (iglooKey) authHeaders.set('x-igloo-key', iglooKey);
+  const res = await authStub.fetch(new Request(authCheckUrl.toString(), { headers: authHeaders }));
   const data = await res.json().catch(() => ({ authenticated: false, user: null }));
   return data.authenticated ? data.user : null;
 }

@@ -142,9 +142,20 @@ export function createMobileHub({ loadState, saveState } = {}) {
   let standbyPool = true;
   let initialized = false;
 
-  // id -> { id, role: 'phone' | 'obs' | 'viewer' | 'dashboard', slot: number, send: (str) => void }
+  // id -> { id, role: 'phone' | 'obs' | 'viewer' | 'dashboard', slot: number, clientId: string, lastSeenAt: number, send: (str) => void }
   const peers = new Map();
   let videoOwnerId = null; // Single dashboard peer holding the 1-to-1 whip.vdo.ninja viewer lease
+  const STALE_PEER_MS = 75000;
+
+  function pruneStalePeers() {
+    const now = Date.now();
+    for (const [id, p] of peers.entries()) {
+      if (now - (p.lastSeenAt || now) > STALE_PEER_MS) {
+        peers.delete(id);
+        if (videoOwnerId === id) videoOwnerId = null;
+      }
+    }
+  }
 
   function reconcileVideoOwner() {
     if (videoOwnerId) {
@@ -292,13 +303,27 @@ export function createMobileHub({ loadState, saveState } = {}) {
     broadcast({ type: 'mobile_state', state: snapshot() });
   }
 
-  function registerPeer(id, { role = 'dashboard', slot = 0, send }) {
+  function registerPeer(id, { role = 'dashboard', slot = 0, clientId = '', send }) {
     const cleanRole = ['phone', 'obs', 'viewer', 'dashboard'].includes(role) ? role : 'dashboard';
     const cleanSlot = cleanRole === 'phone' ? Math.floor(Number(slot) || 0) : 0;
+    const cleanClientId = String(clientId || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 48);
     if (cleanRole === 'phone' && (cleanSlot < 1 || cleanSlot > MOBILE_SLOT_COUNT)) {
       throw new Error(`Phone socket requires a valid slot (1-${MOBILE_SLOT_COUNT}).`);
     }
-    const peer = { id, role: cleanRole, slot: cleanSlot, send };
+
+    pruneStalePeers();
+
+    // Replace any ghost connection from the same browser tab so refreshes never double-count Operators.
+    if (cleanClientId) {
+      for (const [oldId, oldPeer] of peers.entries()) {
+        if (oldPeer.role === cleanRole && oldPeer.clientId === cleanClientId) {
+          peers.delete(oldId);
+          if (videoOwnerId === oldId) videoOwnerId = id;
+        }
+      }
+    }
+
+    const peer = { id, role: cleanRole, slot: cleanSlot, clientId: cleanClientId, lastSeenAt: Date.now(), send };
     peers.set(id, peer);
 
     if (cleanRole === 'phone') {
@@ -407,6 +432,7 @@ export function createMobileHub({ loadState, saveState } = {}) {
   async function handleMessage(id, rawText) {
     const peer = peers.get(id);
     if (!peer) return;
+    peer.lastSeenAt = Date.now();
     let msg;
     try {
       msg = JSON.parse(rawText);
