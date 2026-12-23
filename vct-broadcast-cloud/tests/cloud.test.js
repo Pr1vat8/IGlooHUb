@@ -408,21 +408,22 @@ async function runTests() {
       assert.ok(s.streamId, `Slot ${s.slot} must have streamId`);
       assert.ok(s.resolvedPushUrl.includes(`push=${s.streamId}`), `Slot ${s.slot} push URL must include streamId`);
       assert.ok(s.resolvedPushUrl.includes(`room=${ppInitState.roomName}`), `Slot ${s.slot} push URL must include room`);
-      assert.ok(s.resolvedPushUrl.includes('screenshare'), `Slot ${s.slot} default push URL must be screenshare`);
+      assert.ok(s.resolvedPushUrl.includes('webcam'), `Slot ${s.slot} default push URL must be webcam`);
+      assert.ok(s.resolvedPushUrl.includes('noaudio'), `Slot ${s.slot} default push URL must include noaudio`);
+      assert.ok(!s.resolvedPushUrl.includes('screenshare'), `Slot ${s.slot} default push URL must not be screenshare`);
       assert.ok(s.resolvedViewUrl.includes(`view=${s.streamId}`), `Slot ${s.slot} view URL must include streamId`);
       assert.ok(s.resolvedViewUrl.includes('cleanoutput'), `Slot ${s.slot} view URL must include cleanoutput`);
     }
 
-    // Switch slot 1 to webcam mode and check push URL flags
-    const webcamRes = await fetch(`${baseUrl}/api/rpc`, {
+    // Switch slot 1 to screen share mode and check push URL flags
+    const screenRes = await fetch(`${baseUrl}/api/rpc`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: mgr.cookie },
-      body: JSON.stringify({ name: 'playerPovUpdateSlot', payload: { slot: 1, captureMode: 'webcam' } })
+      body: JSON.stringify({ name: 'playerPovUpdateSlot', payload: { slot: 1, captureMode: 'screen' } })
     });
-    assert.equal(webcamRes.status, 200);
-    const webcamSlot1 = (await webcamRes.json()).result.slot;
-    assert.ok(webcamSlot1.resolvedPushUrl.includes('webcam'), 'Webcam push URL must include webcam flag');
-    assert.ok(webcamSlot1.resolvedPushUrl.includes('noaudio'), 'Webcam push URL must include noaudio flag');
+    assert.equal(screenRes.status, 200);
+    const screenSlot1 = (await screenRes.json()).result.slot;
+    assert.ok(screenSlot1.resolvedPushUrl.includes('screenshare'), 'Screen push URL must include screenshare flag');
 
     // Reject javascript: XSS in customViewUrl
     const badCustomRes = await fetch(`${baseUrl}/api/rpc`, {

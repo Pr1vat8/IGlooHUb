@@ -117,7 +117,7 @@
     const cleanLabel = String(label || '').trim().slice(0, 32);
     if (cleanLabel) parts.push(`label=${encodeURIComponent(cleanLabel)}`);
     if (mode === 'screen') parts.push('screenshare', 'quality=0', 'stereo=1', 'autostart');
-    else if (mode === 'webcam') parts.push('webcam', 'quality=1', 'noaudio', 'autostart');
+    else if (mode === 'webcam') parts.push('webcam', 'quality=1', 'noaudio');
     else parts.push('quality=0', 'stereo=1');
     return `https://vdo.ninja/?${parts.join('&')}`;
   }
@@ -139,13 +139,13 @@
   }
 
   function slotBadgeInfo(slot) {
-    const mode = slot.captureMode || 'screen';
+    const mode = slot.captureMode || 'webcam';
     const isArmed = slot.armed !== false;
     const hasUrl = Boolean(slot.resolvedViewUrl);
     if (!hasUrl) return { text: 'NO LINK', cls: 'offline', ready: false };
     const stateTxt = isArmed ? 'ARMED' : 'IDLE';
+    if (mode === 'webcam') return { text: `CAM · ${stateTxt}`, cls: isArmed ? 'webcam' : 'offline', ready: isArmed };
     if (mode === 'screen') return { text: `SCREEN · ${stateTxt}`, cls: isArmed ? 'screen' : 'offline', ready: isArmed };
-    if (mode === 'webcam') return { text: `WEBCAM · ${stateTxt}`, cls: isArmed ? 'webcam' : 'offline', ready: isArmed };
     if (mode === 'both') return { text: `VDO · ${stateTxt}`, cls: isArmed ? 'both' : 'offline', ready: isArmed };
     return { text: `CUSTOM · ${stateTxt}`, cls: isArmed ? 'custom' : 'offline', ready: isArmed };
   }
@@ -224,7 +224,7 @@
   function openSlotModal(slot) {
     editingSlotNum = slot.slot;
     document.getElementById('slotModalTitle').textContent = `Configure P${pad2(slot.slot)} (${slot.playerName || slot.label})`;
-    modalCaptureMode.value = slot.captureMode || 'screen';
+    modalCaptureMode.value = slot.captureMode || 'webcam';
     modalSide.value = slot.side === 'right' ? 'right' : 'left';
     modalStreamId.value = slot.streamId || '';
     modalVdoBuffer.value = String(slot.vdoBuffer ?? '0');
@@ -572,7 +572,7 @@
       const r = ensureCard(slot.slot);
       const isLeft = slot.side !== 'right';
       const isLive = state.activeSlot === slot.slot;
-      const mode = slot.captureMode || 'screen';
+      const mode = slot.captureMode || 'webcam';
       const badgeInfo = slotBadgeInfo(slot);
       const isArmed = slot.armed !== false;
       const url = slot.resolvedViewUrl ? String(slot.resolvedViewUrl) : '';
@@ -847,7 +847,7 @@
     try {
       const res = await apiRpc('playerPovGenerateSlot', { slot: editingSlotNum });
       modalStreamId.value = res.streamId;
-      modalCaptureMode.value = res.slot.captureMode || 'screen';
+      modalCaptureMode.value = res.slot.captureMode || 'webcam';
       modalArmed.checked = true;
       syncSlotModalSections();
       window.iglooUI.toast('Generated new VDO.Ninja Stream ID.', 'ok', 2000);

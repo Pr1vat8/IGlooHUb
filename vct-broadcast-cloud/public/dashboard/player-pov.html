@@ -6,7 +6,7 @@
   <title>Player POV Switcher (VDO.Ninja) — IglooHub</title>
   <link rel="stylesheet" href="/css/igloo.css?v=8">
   <link rel="stylesheet" href="shared.css?v=8">
-  <link rel="stylesheet" href="player-pov.css?v=1">
+  <link rel="stylesheet" href="player-pov.css?v=2">
 </head>
 <body>
   <div class="app">
@@ -75,16 +75,16 @@
       <div class="pov-modal-head">
         <div>
           <h3 id="slotModalTitle">Configure Player POV Slot</h3>
-          <p id="slotModalSub">Send the generated Player Push Link via Discord so the player shares their screen or facecam in one click.</p>
+          <p id="slotModalSub">Send the generated Player Link so the player shares their camera/facecam in one click.</p>
         </div>
       </div>
 
       <div class="modal-grid-2 mt-sm">
         <label class="ig-field">Capture Mode
           <select id="modalCaptureMode" class="ig-select">
+            <option value="webcam">Player Camera / Facecam (Default)</option>
             <option value="screen">Screen Share + Game Audio</option>
-            <option value="webcam">Webcam / Facecam (No Audio)</option>
-            <option value="both">Player Choice (Screen + Cam)</option>
+            <option value="both">Player Choice (Cam + Screen)</option>
             <option value="custom">Custom VDO.Ninja / WHEP View URL</option>
           </select>
         </label>
@@ -202,6 +202,6 @@
 
   <script src="/js/igloo-ui.js?v=8"></script>
   <script src="/js/broadcast-client.js?v=8"></script>
-  <script src="player-pov.js?v=1"></script>
+  <script src="player-pov.js?v=2"></script>
 </body>
 </html>

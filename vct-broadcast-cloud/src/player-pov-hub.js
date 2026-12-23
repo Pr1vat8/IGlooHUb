@@ -1,4 +1,5 @@
 export const PLAYER_POV_SLOT_COUNT = 10;
+const PLAYER_POV_SCHEMA_VERSION = 2;
 
 const VALID_SIDES = new Set(['left', 'right']);
 const VALID_CAPTURE_MODES = new Set(['screen', 'webcam', 'both', 'custom']);
@@ -73,7 +74,7 @@ export function buildDirectorUrl(roomName, roomPassword = '') {
 
 export function buildPlayerPushUrl(slot, roomName, roomPassword = '') {
   if (!slot || typeof slot !== 'object') return '';
-  const mode = VALID_CAPTURE_MODES.has(slot.captureMode) ? slot.captureMode : 'screen';
+  const mode = VALID_CAPTURE_MODES.has(slot.captureMode) ? slot.captureMode : 'webcam';
   if (mode === 'custom') return '';
   const streamId = sanitizeStreamId(slot.streamId);
   const room = sanitizeRoomName(roomName);
@@ -91,7 +92,7 @@ export function buildPlayerPushUrl(slot, roomName, roomPassword = '') {
   if (mode === 'screen') {
     params.push('screenshare', 'quality=0', 'stereo=1', 'autostart');
   } else if (mode === 'webcam') {
-    params.push('webcam', 'quality=1', 'noaudio', 'autostart');
+    params.push('webcam', 'quality=1', 'noaudio');
   } else {
     params.push('quality=0', 'stereo=1');
   }
@@ -100,7 +101,7 @@ export function buildPlayerPushUrl(slot, roomName, roomPassword = '') {
 
 export function buildPlayerViewUrl(slot, roomName, roomPassword = '') {
   if (!slot || typeof slot !== 'object') return '';
-  const mode = VALID_CAPTURE_MODES.has(slot.captureMode) ? slot.captureMode : 'screen';
+  const mode = VALID_CAPTURE_MODES.has(slot.captureMode) ? slot.captureMode : 'webcam';
   if (mode === 'custom') {
     return sanitizeHttpUrl(slot.customViewUrl);
   }
@@ -134,7 +135,7 @@ function makeDefaultSlot(slot) {
     label: `P${slot}`,
     playerName: '',
     teamAbbr: '',
-    captureMode: 'screen', // 'screen' | 'webcam' | 'both' | 'custom'
+    captureMode: 'webcam', // 'webcam' | 'screen' | 'both' | 'custom'
     streamId: '',
     vdoStereo: true,
     vdoBuffer: '0',
@@ -242,6 +243,7 @@ export function createPlayerPovHub({ loadState, saveState } = {}) {
 
   function persistedSnapshot() {
     return {
+      schemaVersion: PLAYER_POV_SCHEMA_VERSION,
       roomName: ensureRoomName(),
       roomPassword,
       activeSlot,
@@ -276,9 +278,11 @@ export function createPlayerPovHub({ loadState, saveState } = {}) {
   async function init() {
     if (initialized) return;
     initialized = true;
+    let migrated = false;
     if (typeof loadState === 'function') {
       const saved = await loadState();
       if (saved && typeof saved === 'object') {
+        const schemaVersion = Number(saved.schemaVersion || 1);
         const rn = sanitizeRoomName(saved.roomName);
         if (rn) roomName = rn;
         if (saved.roomPassword !== undefined) roomPassword = sanitizeRoomPassword(saved.roomPassword);
@@ -286,15 +290,21 @@ export function createPlayerPovHub({ loadState, saveState } = {}) {
           for (let i = 0; i < PLAYER_POV_SLOT_COUNT; i++) {
             const match = saved.slots.find((s) => Number(s?.slot) === i + 1) || saved.slots[i];
             slots[i] = normalizePersistedSlot(match, i + 1);
+            if (schemaVersion < PLAYER_POV_SCHEMA_VERSION && slots[i].captureMode === 'screen') {
+              slots[i].captureMode = 'webcam';
+              migrated = true;
+            }
           }
         }
         const savedActive = Math.floor(Number(saved.activeSlot) || 0);
         activeSlot = savedActive >= 0 && savedActive <= PLAYER_POV_SLOT_COUNT ? savedActive : 0;
         if (saved.showHud !== undefined) showHud = Boolean(saved.showHud);
         if (saved.standbyPool !== undefined) standbyPool = Boolean(saved.standbyPool);
+        if (schemaVersion < PLAYER_POV_SCHEMA_VERSION) migrated = true;
       }
     }
     ensureRoomName();
+    if (migrated) await persist();
   }
 
   function sendTo(peer, obj) {
@@ -441,7 +451,7 @@ export function createPlayerPovHub({ loadState, saveState } = {}) {
 
       case 'playerPovGenerateSlot': {
         const s = getSlot(payload.slot);
-        if (s.captureMode === 'custom') s.captureMode = 'screen';
+        if (s.captureMode === 'custom') s.captureMode = 'webcam';
         s.streamId = generatePlayerStreamId(s.slot);
         s.armed = true;
         broadcastState();
