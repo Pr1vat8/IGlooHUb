@@ -168,8 +168,10 @@
     }
     if (mode === 'embed') {
       if (slot.resolvedEmbedUrl) {
+        const isMeshcast = String(slot.customEmbedUrl || '').toLowerCase().includes('meshcast.io');
+        const prefix = isMeshcast ? 'MESHCAST' : 'WEB EMBED';
         return {
-          text: slot.armed !== false ? 'WEB EMBED · ARMED' : 'WEB EMBED · IDLE',
+          text: slot.armed !== false ? `${prefix} · ARMED` : `${prefix} · IDLE`,
           cls: slot.armed !== false ? 'embed' : 'offline',
           ready: slot.armed !== false
         };

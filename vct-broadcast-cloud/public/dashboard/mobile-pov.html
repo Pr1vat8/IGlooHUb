@@ -87,7 +87,7 @@
         <select id="modalIngestMode" class="ig-select">
           <option value="whip">IglooCaster — VDO.Ninja WHIP (1-to-1 Direct)</option>
           <option value="vdo_multi">Multi-Viewer — VDO.Ninja + Meshcast (All Crew + OBS Simultaneously)</option>
-          <option value="embed">Custom WebRTC / WHEP / Meshcast / MediaMTX Player URL</option>
+          <option value="embed">Meshcast.io / Custom WHEP (IglooCaster Multi-Viewer — All Crew + OBS)</option>
           <option value="p1">Native P1 Protocol (USB / 5GHz LAN OBS Plugin)</option>
         </select>
       </label>
@@ -149,10 +149,15 @@
 
       <!-- Mode 2: Custom Embed URL -->
       <div id="modalEmbedSection" class="modal-section" hidden>
-        <label class="ig-field">Custom WebRTC / WHEP / Meshcast / MediaMTX Embed URL
-          <input id="modalCustomEmbedUrl" class="ig-input mono-input" placeholder="https://app.meshcast.io/watch/... or https://media.example.com/pov1">
+        <label class="ig-field">Meshcast.io Watch / WHEP URL (or Custom WebRTC Embed)
+          <input id="modalCustomEmbedUrl" class="ig-input mono-input" placeholder="https://app.meshcast.io/watch/... or https://.../whep/...">
         </label>
-        <p class="ig-muted mt-sm" style="font-size:11.5px;">Tip: Both Meshcast.io Watch URLs (<code>https://app.meshcast.io/watch/...</code>) and raw WHEP URLs (<code>https://.../whep/...</code>) work out of the box for unlimited simultaneous crew viewers + OBS.</p>
+        <p class="ig-muted mt-sm" style="font-size:11.5px; line-height:1.5;">
+          <strong>IglooCaster + Meshcast Multi-Viewer Setup:</strong><br>
+          1. Create a stream at <strong>app.meshcast.io</strong> and copy the <strong>WHIP URL</strong> + <strong>Publish Key (<code>pk_...</code>)</strong>.<br>
+          2. In <strong>IglooCaster</strong>, choose <strong>Meshcast (Multi-Viewer)</strong>, paste both values, and tap <strong>Go Live</strong>.<br>
+          3. Paste the Meshcast <strong>Watch URL</strong> or raw <strong>WHEP URL</strong> (<code>https://.../whep/...</code>) above so all crew + OBS watch live simultaneously.
+        </p>
         <div class="check-row mt-sm">
           <label><input type="checkbox" id="modalEmbedArmed" checked> Armed in OBS 0ms Switcher</label>
         </div>
@@ -191,6 +196,6 @@
 
   <script src="/js/igloo-ui.js?v=8"></script>
   <script src="/js/broadcast-client.js?v=8"></script>
-  <script src="mobile-pov.js?v=13"></script>
+  <script src="mobile-pov.js?v=14"></script>
 </body>
 </html>
