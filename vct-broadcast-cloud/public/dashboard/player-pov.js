@@ -104,11 +104,16 @@
     return slot.label || `P${slot.slot}`;
   }
 
-  function sendIframeAudio(entry, muted, gainPct = 100) {
+  function sendIframeAudio(entry, muted, gainPct = 100, force = false) {
     if (!entry || !entry.iframe || !entry.iframe.contentWindow) return;
+    const isMuted = Boolean(muted);
+    const gain = Number(gainPct ?? 100);
+    if (!force && entry.lastMuted === isMuted && entry.lastGain === gain) return;
+    entry.lastMuted = isMuted;
+    entry.lastGain = gain;
     try {
-      const vol = muted ? 0 : Math.max(0, Math.min(1.5, Number(gainPct || 0) / 100));
-      entry.iframe.contentWindow.postMessage({ mute: Boolean(muted) }, '*');
+      const vol = isMuted ? 0 : Math.max(0, Math.min(1.5, gain / 100));
+      entry.iframe.contentWindow.postMessage({ mute: isMuted }, '*');
       entry.iframe.contentWindow.postMessage({ volume: vol }, '*');
     } catch (_) {}
   }
@@ -144,14 +149,14 @@
       if (state && state.activeSlot !== slotNum) cutToSlot(slotNum);
     });
 
-    const entry = { box, iframe, shield, url };
+    const entry = { box, iframe, shield, url, lastMuted: null, lastGain: null };
     iframe.addEventListener('load', () => {
       if (!state) return;
       const slot = state.slots[slotNum - 1];
       if (!slot) return;
       const isActive = state.activeSlot === slotNum;
       const muted = !isActive || !programAudioOn || Boolean(slot.audioMuted);
-      sendIframeAudio(entry, muted, slot.audioGain);
+      sendIframeAudio(entry, muted, slot.audioGain, true);
     });
 
     box.append(iframe, shield);
