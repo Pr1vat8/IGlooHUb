@@ -32,11 +32,11 @@ const ROLE_ALLOWED_RPCS = {
     'scoreboardSwapSides', 'scoreboardAdjustScore', 'scoreboardSaveDraft',
     'scoreboardStage', 'scoreboardPreviewAction', 'scoreboardTakeLive', 'scoreboardUpdateLive', 'scoreboardHideLive',
     'scoreboardLoadLayout', 'scoreboardGetLayout', 'scoreboardGetTemplate',
-    'mobileGetState', 'mobileUpdateSlot', 'mobileGenerateToken', 'mobileSetConfig',
+    'mobileGetState', 'mobileUpdateSlot', 'mobileGenerateToken', 'mobileGenerateAll', 'mobileSetConfig',
     'mobileSetActivePov', 'mobileSetAudio', 'mobileRequestKeyframe', 'mobileClearSlot',
     'playerPovGetState', 'playerPovUpdateSlot', 'playerPovGenerateSlot', 'playerPovGenerateAll',
     'playerPovSetConfig', 'playerPovSetActive', 'playerPovSetAudio', 'playerPovClearSlot',
-    'playerPovImportRoster', 'playerPovSetAllMeshcast'
+    'playerPovImportRoster'
   ]),
   data_manager: new Set([
     'listCustomFonts', 'listGameProfiles', 'setActiveGame', 'saveGameProfile',

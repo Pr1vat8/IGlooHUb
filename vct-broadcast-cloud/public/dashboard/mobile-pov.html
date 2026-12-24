@@ -3,192 +3,131 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Mobile POV Switcher (IglooCaster WHIP) — IglooHub</title>
+  <title>Mobile POV — VDO.Ninja Director's View — IglooHub</title>
   <link rel="stylesheet" href="/css/igloo.css?v=8">
   <link rel="stylesheet" href="shared.css?v=8">
-  <link rel="stylesheet" href="mobile-pov.css?v=11">
+  <link rel="stylesheet" href="mobile-pov.css?v=15">
 </head>
 <body>
   <div class="app">
     <div class="topline">
       <div>
-        <div class="eyebrow">IGLOOCASTER WHIP · MESHCAST / WHEP · P1 NATIVE · 8 SLOTS</div>
-        <h1>Mobile POV Switcher</h1>
-        <p>Watch the Main ON AIR Program feed and all armed player POVs in real time directly in your browser — click any feed or press 1–8 to cut live with zero OBS needed.</p>
+        <div class="eyebrow">VDO.NINJA DIRECTOR · GAMEPLAY ROOM · ZERO MESHCAST</div>
+        <h1>Mobile POV — Director's View</h1>
+        <p>Dedicated room for gameplay screen shares. Primary operator runs Director's View while extra crew join automatically as Co-Directors — everyone sees every feed simultaneously and switches OBS Scene 1 together.</p>
       </div>
       <div class="top-controls">
-        <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="copyObsOverlayBtn" title="Copy single 1920x1080 OBS Browser Source URL for all 8 Mobile POV slots">Copy OBS POV Overlay URL</button>
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="copyRoomInviteBtn" title="Copy generic screen-share join link for this Mobile POV room">Copy Room Invite Link</button>
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="roomSettingsBtn" title="Configure room name, scene, and co-director key">Room Settings</button>
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="copyObsOverlayBtn" title="Copy 1920x1080 OBS Browser Source URL (displays VDO.Ninja Scene 1)">Copy OBS Scene URL</button>
         <div class="status-indicator" id="signalStatus"><i></i>CONNECTING...</div>
       </div>
     </div>
 
-    <div class="multi-user-banner" id="multiUserBanner" hidden>
-      <div class="multi-user-text" id="multiUserText"></div>
-      <div class="multi-user-actions">
-        <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="bannerClaimVideoBtn">Watch Video Here</button>
-        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="bannerReleaseVideoBtn">Control-Only Mode</button>
-      </div>
-    </div>
-
-    <!-- Main ON AIR Program Monitor -->
-    <section class="program-stage" id="programStage">
-      <div class="program-stage-head" id="programBar">
-        <div class="pov-program">
-          <span class="onair" id="programBadge">OFF AIR</span>
-          <span class="pov-program-label" id="programLabel">No active POV selected</span>
-        </div>
-        <div class="pov-metrics">
-          <span class="ig-badge" id="armedBadge">0 Armed</span>
+    <!-- Main ON AIR Program Monitor (VDO.Ninja Scene 1) -->
+    <section class="dv-card" id="programCard">
+      <div class="dv-card-head">
+        <div class="dv-title-row">
+          <span class="onair active" id="programBadge">SCENE 1 · ON AIR</span>
+          <span class="dv-title" id="programRoomText">Room: —</span>
           <span class="ig-badge" id="operatorsBadge">Operators: 1</span>
-          <span class="ig-badge" id="obsBadge">OBS Overlay: Waiting</span>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="videoLockBtn" title="Only one viewer can claim a direct non-Meshcast whip.vdo.ninja stream at a time">WHIP Video: Active</button>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleProgramAudioBtn" title="Mute or unmute Main ON AIR Program preview audio in this browser">Program Audio: Muted</button>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="fullscreenProgramBtn" title="Toggle fullscreen on the Main ON AIR Program monitor">Fullscreen</button>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleMultiviewBtn" title="Show or hide live real-time video feeds inside all 8 player cards below">Live Multiview: ON</button>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleHudBtn" title="Show or hide the Player IGN + Team Tag badge on the Program feed and OBS Browser Source">HUD: ON</button>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="togglePoolBtn" title="Warm Standby keeps armed WHIP slots connected in OBS for 0ms cuts">0ms Warm Pool: ON</button>
-          <span class="hotkey-hint">Hotkeys: 1–8 Cut · 0 Off</span>
-          <button type="button" class="danger" id="clearPovBtn">Cut Off Air</button>
+          <span class="ig-badge" id="roleBadge">Primary Director</span>
+          <span class="ig-badge" id="obsBadge">OBS Scene: Waiting</span>
+        </div>
+        <div class="dv-controls">
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleProgramBtn">Program Monitor: ON</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleProgramAudioBtn">Program Audio: Muted</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="reloadSceneBtn">↻ Reload Scene</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="fullscreenSceneBtn">Fullscreen</button>
         </div>
       </div>
-
-      <div class="program-viewport" id="programViewport">
-        <div class="program-standby" id="programStandby">
-          <span class="program-standby-pill" id="programStandbyPill">PROGRAM STANDBY</span>
-          <strong id="programStandbyTitle">OFF AIR</strong>
-          <p id="programStandbySub">Click any player card feed below or press keys 1–8 to cut a live POV to Program.</p>
-        </div>
-        <div class="program-hud-overlay" id="programHudOverlay" hidden></div>
+      <div class="dv-scene-wrap" id="sceneViewport">
+        <div class="dv-placeholder" id="scenePlaceholder">Loading VDO.Ninja Scene 1...</div>
       </div>
     </section>
 
-    <div class="pov-section-label">
-      <span>Live Multiviewer — 8 Player POV Slots</span>
-      <span class="pov-section-hint">Click any live preview to cut straight to ON AIR</span>
-    </div>
+    <!-- Embedded VDO.Ninja Director's View (Primary / Co-Director) -->
+    <section class="dv-card" id="directorCard">
+      <div class="dv-card-head">
+        <div class="dv-title-row">
+          <span class="dv-title">VDO.Ninja Director's Room</span>
+          <span class="dv-role-hint" id="directorModeHint">Click "Add to Scene 1" on any phone feed to cut it live to Program &amp; OBS.</span>
+        </div>
+        <div class="dv-controls">
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="switchDirectorRoleBtn">Co-Director Mode</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="reloadDirectorBtn">↻ Reload Director</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="fullscreenDirectorBtn">Fullscreen</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="popOutDirectorBtn">Pop Out ↗</button>
+        </div>
+      </div>
+      <div class="dv-director-wrap" id="directorViewport">
+        <div class="dv-placeholder" id="directorPlaceholder">Loading VDO.Ninja Director's View...</div>
+      </div>
+    </section>
 
-    <div class="pov-grid" id="povGrid"></div>
-
-    <!-- Single persistent iframe pool so cutting POVs or switching tabs NEVER drops WebRTC/WHIP connections -->
-    <div id="liveFeedStage" class="live-feed-stage"></div>
+    <!-- Labeled Phone Invite Links Drawer (Zero video iframes = ultra-low RAM) -->
+    <section class="dv-card">
+      <div class="dv-card-head">
+        <div class="dv-title-row">
+          <span class="dv-title">Labeled Phone Screen-Share Links (Slots 01–08)</span>
+          <span class="dv-role-hint">Send these so players appear in Director's View already named &amp; ready.</span>
+        </div>
+        <div class="dv-controls">
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="generateAllBtn">Generate All Links</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleLinksBtn">Hide Links</button>
+        </div>
+      </div>
+      <div class="invite-grid" id="inviteGrid"></div>
+    </section>
   </div>
 
-  <!-- IglooCaster & Slot Setup Modal -->
-  <div class="ig-modal-backdrop" id="pairModal" hidden>
-    <div class="ig-modal pov-modal" role="dialog" aria-modal="true" aria-labelledby="pairModalTitle">
-      <div class="pov-modal-head">
-        <div>
-          <h3 id="pairModalTitle">Configure POV Slot</h3>
-          <p id="pairModalSub">Connect IglooCaster (VDO.Ninja WHIP), a Meshcast/MediaMTX/WHEP watch URL, or the native P1 USB/LAN plugin.</p>
-        </div>
-      </div>
+  <!-- Room Settings Modal -->
+  <div class="ig-modal-backdrop" id="roomModal" hidden>
+    <div class="ig-modal dv-modal" role="dialog" aria-modal="true" aria-labelledby="roomModalTitle">
+      <h3>Mobile POV — VDO.Ninja Room Settings</h3>
+      <p class="ig-muted" style="font-size:12px; margin-top:4px;">This room is separate from Player POV cameras. Share the Co-Director URL if an assistant opens VDO.Ninja directly.</p>
 
-      <label class="ig-field">Ingest Source Mode
-        <select id="modalIngestMode" class="ig-select">
-          <option value="whip">IglooCaster — VDO.Ninja WHIP (1-to-1 Direct)</option>
-          <option value="vdo_multi">Multi-Viewer — VDO.Ninja + Meshcast (All Crew + OBS Simultaneously)</option>
-          <option value="embed">Meshcast.io / Custom WHEP (IglooCaster Multi-Viewer — All Crew + OBS)</option>
-          <option value="p1">Native P1 Protocol (USB / 5GHz LAN OBS Plugin)</option>
-        </select>
-      </label>
-
-      <!-- Mode 1: IglooCaster VDO.Ninja WHIP / Mode 2: Multi-Viewer VDO.Ninja + Meshcast -->
-      <div id="modalWhipSection" class="modal-section">
-        <div id="modalWhipEndpointWrap">
-          <div class="pair-field-head">
-            <span>1. IglooCaster WHIP Endpoint</span>
-            <button type="button" class="ig-btn ig-btn-sm" id="copyWhipEndpointBtn">Copy</button>
-          </div>
-          <input id="modalWhipEndpoint" class="ig-input mono-input" value="https://whip.vdo.ninja" placeholder="https://whip.vdo.ninja">
-          <p class="ig-muted mt-sm" style="font-size:11.5px;">Direct <code>whip.vdo.ninja</code> supports 1 viewer at a time. To let multiple accounts + OBS watch simultaneously, choose <strong>Multi-Viewer (VDO.Ninja + Meshcast)</strong> or <strong>Custom WHEP / Meshcast</strong>.</p>
-        </div>
-
-        <div class="pair-field-head mt-sm">
-          <span id="modalTokenLabel">2. IglooCaster Stream Token (Bearer Token)</span>
-          <div class="inline-btns">
-            <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="genModalTokenBtn">Generate Random</button>
-            <button type="button" class="ig-btn ig-btn-sm" id="copyWhipTokenBtn">Copy Token</button>
-          </div>
-        </div>
-        <input id="modalWhipToken" class="ig-input mono-input" placeholder="e.g. igloo_pov1_x8k2m9p4" maxlength="64">
-
-        <div id="modalPushLinkWrap" hidden>
-          <div class="pair-field-head mt-sm">
-            <span>Sender Push Link (Open on phone/device browser to share screen)</span>
-            <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="copyModalPushBtn">Copy Sender Link</button>
-          </div>
-          <div class="pair-box" id="modalPushUrlBox">—</div>
-        </div>
-
-        <div class="modal-grid-2 mt-sm">
-          <label class="ig-field">Playback Buffer
-            <select id="modalVdoBuffer" class="ig-select">
-              <option value="0">0 ms (Sub-Second Esports)</option>
-              <option value="500">500 ms (Balanced)</option>
-              <option value="1000">1000 ms (Smooth WAN)</option>
-              <option value="off">Default (VDO Auto)</option>
-            </select>
-          </label>
-          <label class="ig-field">Custom VDO.Ninja Flags
-            <input id="modalVdoCustom" class="ig-input mono-input" placeholder="e.g. bitrate=10000" maxlength="200">
-          </label>
-        </div>
-
-        <div class="check-row mt-sm">
-          <label><input type="checkbox" id="modalVdoStereo" checked> Stereo Game Audio (<code>&amp;stereo=1</code>)</label>
-          <label><input type="checkbox" id="modalVdoMeshcast"> Meshcast Relay (<code>&amp;meshcast</code>)</label>
-          <label><input type="checkbox" id="modalArmed" checked> Armed in OBS 0ms Switcher</label>
-        </div>
-
-        <div class="pair-field-head mt-sm">
-          <span>Direct VDO.Ninja Receiver URL (Auto-embedded by IglooHub Web &amp; OBS)</span>
-          <button type="button" class="ig-btn ig-btn-sm" id="copyDirectVdoBtn">Copy VDO URL</button>
-        </div>
-        <div class="pair-box" id="directVdoUrlBox">—</div>
-      </div>
-
-      <!-- Mode 2: Custom Embed URL -->
-      <div id="modalEmbedSection" class="modal-section" hidden>
-        <label class="ig-field">Meshcast.io Watch / WHEP URL (or Custom WebRTC Embed)
-          <input id="modalCustomEmbedUrl" class="ig-input mono-input" placeholder="https://app.meshcast.io/watch/... or https://.../whep/...">
+      <div class="modal-grid-2 mt-sm">
+        <label class="ig-field">Room Name (letters, numbers, _, -)
+          <input id="modalRoomName" class="ig-input mono-input" maxlength="40" placeholder="igloo_mob_...">
         </label>
-        <p class="ig-muted mt-sm" style="font-size:11.5px; line-height:1.5;">
-          <strong>IglooCaster + Meshcast Multi-Viewer Setup:</strong><br>
-          1. Create a stream at <strong>app.meshcast.io</strong> and copy the <strong>WHIP URL</strong> + <strong>Publish Key (<code>pk_...</code>)</strong>.<br>
-          2. In <strong>IglooCaster</strong>, choose <strong>Meshcast (Multi-Viewer)</strong>, paste both values, and tap <strong>Go Live</strong>.<br>
-          3. Paste the Meshcast <strong>Watch URL</strong> or raw <strong>WHEP URL</strong> (<code>https://.../whep/...</code>) above so all crew + OBS watch live simultaneously.
-        </p>
-        <div class="check-row mt-sm">
-          <label><input type="checkbox" id="modalEmbedArmed" checked> Armed in OBS 0ms Switcher</label>
-        </div>
+        <label class="ig-field">OBS Scene Number / Name
+          <input id="modalSceneName" class="ig-input mono-input" maxlength="24" placeholder="1">
+        </label>
       </div>
 
-      <!-- Mode 3: Native P1 OBS Plugin -->
-      <div id="modalP1Section" class="modal-section" hidden>
-        <div class="pair-field-head">
-          <span>Android P1 Sender Pairing URI</span>
-          <button type="button" class="ig-btn ig-btn-sm" id="copyAndroidUri">Copy</button>
-        </div>
-        <div class="pair-box" id="androidUriBox"></div>
-
-        <div class="pair-field-head">
-          <span>OBS Native Plugin Signaling WebSocket</span>
-          <button type="button" class="ig-btn ig-btn-sm" id="copyObsWs">Copy</button>
-        </div>
-        <div class="pair-box" id="obsWsBox"></div>
+      <div class="modal-grid-2 mt-sm">
+        <label class="ig-field">Co-Director Key (min 4 chars)
+          <input id="modalCdPass" class="ig-input mono-input" maxlength="32" placeholder="cd_...">
+        </label>
+        <label class="ig-field">Optional Room Password
+          <input id="modalRoomPass" class="ig-input mono-input" maxlength="32" placeholder="Leave blank for none">
+        </label>
       </div>
 
       <div class="pair-field-head mt-sm">
-        <span>Pinned Single-Slot OBS Browser Source URL (Optional isolated layer)</span>
-        <button type="button" class="ig-btn ig-btn-sm" id="copyPinnedSlotBtn">Copy Slot URL</button>
+        <span>Primary Director URL</span>
+        <button type="button" class="ig-btn ig-btn-sm" id="copyDirUrlBtn">Copy</button>
       </div>
-      <div class="pair-box" id="pinnedSlotUrlBox"></div>
+      <div class="pair-box" id="dirUrlBox">—</div>
+
+      <div class="pair-field-head">
+        <span>Co-Director URL (No Claim)</span>
+        <button type="button" class="ig-btn ig-btn-sm" id="copyCoDirUrlBtn">Copy</button>
+      </div>
+      <div class="pair-box" id="coDirUrlBox">—</div>
+
+      <div class="pair-field-head">
+        <span>Direct VDO.Ninja Scene URL</span>
+        <button type="button" class="ig-btn ig-btn-sm" id="copySceneUrlBtn">Copy</button>
+      </div>
+      <div class="pair-box" id="sceneUrlBox">—</div>
 
       <div class="ig-modal-actions">
-        <button type="button" class="ig-btn ig-btn-danger ig-btn-sm" id="resetSlotBtn">Clear Slot</button>
+        <span class="dv-role-hint">Tip: leave Room Name blank to generate a fresh room.</span>
         <div class="inline-btns">
-          <button type="button" class="ig-btn ig-btn-ghost" id="closePairModal">Cancel</button>
-          <button type="button" class="ig-btn ig-btn-primary" id="saveSlotModalBtn">Save Slot</button>
+          <button type="button" class="ig-btn ig-btn-ghost" id="closeRoomModal">Cancel</button>
+          <button type="button" class="ig-btn ig-btn-primary" id="saveRoomModalBtn">Save Room</button>
         </div>
       </div>
     </div>
@@ -196,6 +135,6 @@
 
   <script src="/js/igloo-ui.js?v=8"></script>
   <script src="/js/broadcast-client.js?v=8"></script>
-  <script src="mobile-pov.js?v=14"></script>
+  <script src="mobile-pov.js?v=15"></script>
 </body>
 </html>

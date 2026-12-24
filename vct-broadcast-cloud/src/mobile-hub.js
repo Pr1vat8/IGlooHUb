@@ -1,8 +1,7 @@
 export const MOBILE_SLOT_COUNT = 8;
 
-const VALID_TRANSPORTS = new Set(['offline', 'usb', 'lan', 'wan', 'whip', 'rtmp', 'srt']);
+const VALID_TRANSPORTS = new Set(['offline', 'usb', 'lan', 'wan', 'whip', 'rtmp', 'srt', 'vdo']);
 const VALID_CODECS = new Set(['h265', 'h264', 'av1', 'vp8', 'vp9']);
-const VALID_INGEST_MODES = new Set(['whip', 'vdo_multi', 'embed', 'p1']);
 const VALID_BUFFERS = new Set(['off', '0', '500', '1000']);
 const TOKEN_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
@@ -12,26 +11,45 @@ function clampNum(val, min, max, fallback = 0) {
   return Math.max(min, Math.min(max, n));
 }
 
-export function generateWhipToken(slotNum = 1) {
-  const bytes = new Uint8Array(10);
+function randomChars(len = 8) {
+  const bytes = new Uint8Array(len);
   crypto.getRandomValues(bytes);
-  let suffix = '';
+  let out = '';
   for (let i = 0; i < bytes.length; i++) {
-    suffix += TOKEN_ALPHABET[bytes[i] % TOKEN_ALPHABET.length];
+    out += TOKEN_ALPHABET[bytes[i] % TOKEN_ALPHABET.length];
   }
-  return `igloo_pov${slotNum}_${suffix}`;
+  return out;
 }
 
-export function sanitizeHttpUrl(raw) {
-  const str = String(raw || '').trim().slice(0, 512);
-  if (!str) return '';
-  try {
-    const parsed = new URL(str);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
-    return parsed.toString();
-  } catch (_) {
-    return '';
-  }
+export function generateMobileRoomName() {
+  return `igloo_mob_${randomChars(8)}`;
+}
+
+export function generateCodirectorPassword() {
+  return `cd_${randomChars(8)}`;
+}
+
+export function generateWhipToken(slotNum = 1) {
+  return `igloo_mob${slotNum}_${randomChars(8)}`;
+}
+
+function sanitizeRoomName(raw) {
+  const clean = String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+  return clean.length >= 3 ? clean : '';
+}
+
+function sanitizeRoomPassword(raw) {
+  return String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+}
+
+function sanitizeCodirectorPassword(raw) {
+  const clean = String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+  return clean.length >= 4 ? clean : '';
+}
+
+function sanitizeSceneName(raw) {
+  const clean = String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+  return clean || '1';
 }
 
 function sanitizeToken(raw) {
@@ -46,61 +64,79 @@ function sanitizeCustomQuery(raw) {
     .slice(0, 200);
 }
 
-export function buildSlotPushUrl(slot) {
-  if (!slot || typeof slot !== 'object') return '';
-  if (slot.ingestMode !== 'vdo_multi') return '';
-  const token = sanitizeToken(slot.whipToken);
-  if (!token) return '';
-  const params = [`push=${encodeURIComponent(token)}`, 'room=igloo_mobile'];
-  const label = String(slot.playerName || slot.label || '').trim().slice(0, 32);
-  if (label) params.push(`label=${encodeURIComponent(label)}`);
-  params.push('screenshare', 'quality=0', 'stereo=1', 'meshcast');
+export function sanitizeHttpUrl(raw) {
+  const str = String(raw || '').trim().slice(0, 512);
+  if (!str) return '';
+  try {
+    const parsed = new URL(str);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.toString();
+  } catch (_) {
+    return '';
+  }
+}
+
+export function buildMobileDirectorUrl(roomName, codirectorPassword, roomPassword = '', isCoDirector = false) {
+  const room = sanitizeRoomName(roomName);
+  if (!room) return '';
+  const params = [`director=${encodeURIComponent(room)}`];
+  const cd = sanitizeCodirectorPassword(codirectorPassword);
+  if (cd) params.push(`codirector=${encodeURIComponent(cd)}`);
+  if (isCoDirector) params.push('noclaim');
+  const pw = sanitizeRoomPassword(roomPassword);
+  if (pw) params.push(`password=${encodeURIComponent(pw)}`);
   return `https://vdo.ninja/?${params.join('&')}`;
 }
 
-export function buildSlotEmbedUrl(slot) {
+export function buildMobileSceneUrl(roomName, sceneName = '1', roomPassword = '') {
+  const room = sanitizeRoomName(roomName);
+  if (!room) return '';
+  const scene = sanitizeSceneName(sceneName);
+  const params = [`room=${encodeURIComponent(room)}`, `scene=${encodeURIComponent(scene)}`, 'cleanoutput', 'autostart', 'stereo=1'];
+  const pw = sanitizeRoomPassword(roomPassword);
+  if (pw) params.push(`password=${encodeURIComponent(pw)}`);
+  return `https://vdo.ninja/?${params.join('&')}`;
+}
+
+export function buildMobileInviteUrl(roomName, roomPassword = '') {
+  const room = sanitizeRoomName(roomName);
+  if (!room) return '';
+  const params = [`room=${encodeURIComponent(room)}`, 'screenshare', 'quality=0', 'stereo=1'];
+  const pw = sanitizeRoomPassword(roomPassword);
+  if (pw) params.push(`password=${encodeURIComponent(pw)}`);
+  return `https://vdo.ninja/?${params.join('&')}`;
+}
+
+export function buildSlotPushUrl(slot, roomName = '', roomPassword = '') {
   if (!slot || typeof slot !== 'object') return '';
-  const mode = VALID_INGEST_MODES.has(slot.ingestMode) ? slot.ingestMode : 'whip';
-  if (mode === 'vdo_multi') {
-    const token = sanitizeToken(slot.whipToken);
-    if (!token) return '';
-    const params = [`view=${encodeURIComponent(token)}`, 'room=igloo_mobile', 'solo', 'cleanoutput', 'autostart'];
-    if (slot.vdoStereo !== false) params.push('stereo=1');
-    const buf = String(slot.vdoBuffer ?? '0');
-    if (buf !== 'off' && VALID_BUFFERS.has(buf)) {
-      params.push(`buffer=${buf}`);
-    }
-    params.push('meshcast');
-    const extra = sanitizeCustomQuery(slot.vdoCustomQuery);
-    if (extra) params.push(extra);
-    return `https://vdo.ninja/?${params.join('&')}`;
+  const token = sanitizeToken(slot.whipToken);
+  const room = sanitizeRoomName(roomName);
+  if (!token || !room) return '';
+  const params = [`push=${encodeURIComponent(token)}`, `room=${encodeURIComponent(room)}`];
+  const pw = sanitizeRoomPassword(roomPassword);
+  if (pw) params.push(`password=${encodeURIComponent(pw)}`);
+  const label = String(slot.playerName || slot.label || '').trim().slice(0, 32);
+  if (label) params.push(`label=${encodeURIComponent(label)}`);
+  params.push('screenshare', 'quality=0', 'stereo=1');
+  return `https://vdo.ninja/?${params.join('&')}`;
+}
+
+export function buildSlotEmbedUrl(slot, roomName = '', roomPassword = '') {
+  if (!slot || typeof slot !== 'object') return '';
+  const token = sanitizeToken(slot.whipToken);
+  const room = sanitizeRoomName(roomName);
+  if (!token || !room) return '';
+  const params = [`view=${encodeURIComponent(token)}`, `room=${encodeURIComponent(room)}`, 'solo', 'cleanoutput', 'autostart'];
+  const pw = sanitizeRoomPassword(roomPassword);
+  if (pw) params.push(`password=${encodeURIComponent(pw)}`);
+  if (slot.vdoStereo !== false) params.push('stereo=1');
+  const buf = String(slot.vdoBuffer ?? '0');
+  if (buf !== 'off' && VALID_BUFFERS.has(buf)) {
+    params.push(`buffer=${buf}`);
   }
-  if (mode === 'whip') {
-    const token = sanitizeToken(slot.whipToken);
-    if (!token) return '';
-    const params = [`whipview=${encodeURIComponent(token)}`, 'cleanoutput', 'autostart'];
-    if (slot.vdoStereo !== false) params.push('stereo=1');
-    const buf = String(slot.vdoBuffer ?? '0');
-    if (buf !== 'off' && VALID_BUFFERS.has(buf)) {
-      params.push(`buffer=${buf}`);
-    }
-    if (slot.vdoMeshcast) params.push('meshcast');
-    const extra = sanitizeCustomQuery(slot.vdoCustomQuery);
-    if (extra) params.push(extra);
-    return `https://vdo.ninja/?${params.join('&')}`;
-  }
-  if (mode === 'embed') {
-    const clean = sanitizeHttpUrl(slot.customEmbedUrl);
-    if (!clean) return '';
-    try {
-      const parsed = new URL(clean);
-      if (/\/whep(?:\/|$)/i.test(parsed.pathname)) {
-        return `/graphics/whep.html?url=${encodeURIComponent(clean)}`;
-      }
-    } catch (_) {}
-    return clean;
-  }
-  return '';
+  const extra = sanitizeCustomQuery(slot.vdoCustomQuery);
+  if (extra) params.push(extra);
+  return `https://vdo.ninja/?${params.join('&')}`;
 }
 
 function makeDefaultSlot(slot) {
@@ -110,12 +146,9 @@ function makeDefaultSlot(slot) {
     playerName: '',
     teamAbbr: '',
     deviceName: '',
-    ingestMode: 'whip', // 'whip' (IglooCaster VDO.Ninja WHIP) | 'embed' (Custom WebRTC/WHEP URL) | 'p1' (Native OBS Plugin)
-    whipEndpoint: 'https://whip.vdo.ninja',
-    whipToken: '',
+    whipToken: '', // reused as VDO.Ninja stream ID for backwards compatibility
     vdoStereo: true,
     vdoBuffer: '0',
-    vdoMeshcast: false,
     vdoCustomQuery: '',
     customEmbedUrl: '',
     armed: true,
@@ -139,20 +172,15 @@ function makeDefaultSlot(slot) {
 function normalizePersistedSlot(raw, slot) {
   const base = makeDefaultSlot(slot);
   if (!raw || typeof raw !== 'object') return base;
-  const ingestMode = VALID_INGEST_MODES.has(raw.ingestMode) ? raw.ingestMode : base.ingestMode;
   const vdoBuffer = VALID_BUFFERS.has(String(raw.vdoBuffer ?? '0')) ? String(raw.vdoBuffer ?? '0') : '0';
-  const whipEndpoint = sanitizeHttpUrl(raw.whipEndpoint) || base.whipEndpoint;
   return {
     ...base,
     label: String(raw.label || base.label).trim().slice(0, 32) || base.label,
     playerName: String(raw.playerName || '').trim().slice(0, 32),
     teamAbbr: String(raw.teamAbbr || '').trim().toUpperCase().slice(0, 8),
-    ingestMode,
-    whipEndpoint,
     whipToken: sanitizeToken(raw.whipToken),
     vdoStereo: raw.vdoStereo !== undefined ? Boolean(raw.vdoStereo) : true,
     vdoBuffer,
-    vdoMeshcast: Boolean(raw.vdoMeshcast),
     vdoCustomQuery: sanitizeCustomQuery(raw.vdoCustomQuery),
     customEmbedUrl: sanitizeHttpUrl(raw.customEmbedUrl),
     armed: raw.armed !== undefined ? Boolean(raw.armed) : true,
@@ -164,46 +192,52 @@ function normalizePersistedSlot(raw, slot) {
 }
 
 /**
- * 8-slot Mobile POV state manager, IglooCaster WHIP / WHEP switcher, & WebRTC P2P signaling router.
- * Works identically inside Cloudflare Durable Objects and the local Node.js server.
+ * Mobile POV (Gameplay Screens) — Pure VDO.Ninja Director's View + Co-Director + Scene 1 room manager.
+ * Keeps a dedicated gameplay room separate from Player POV cameras.
  */
 export function createMobileHub({ loadState, saveState } = {}) {
   const slots = Array.from({ length: MOBILE_SLOT_COUNT }, (_, i) => makeDefaultSlot(i + 1));
-  let activeSlot = 0; // 0 = none, 1..8 = active POV slot
+  let roomName = '';
+  let codirectorPassword = '';
+  let roomPassword = '';
+  let sceneName = '1';
+  let activeSlot = 0; // 0 = scene/none, 1..8 = optional solo slot reference
   let activeSeq = 0;
   let cutTimestamp = 0;
   let showHud = true;
   let standbyPool = true;
   let initialized = false;
 
-  // id -> { id, role: 'phone' | 'obs' | 'viewer' | 'dashboard', slot: number, clientId: string, lastSeenAt: number, send: (str) => void }
+  // id -> { id, role: 'phone' | 'obs' | 'viewer' | 'dashboard', slot: number, clientId: string, lastSeenAt: number, send }
   const peers = new Map();
-  let videoOwnerId = null; // Single dashboard peer holding the 1-to-1 whip.vdo.ninja viewer lease
+  let primaryDirectorId = null;
   const STALE_PEER_MS = 75000;
+
+  function ensureRoomDefaults() {
+    if (!roomName) roomName = generateMobileRoomName();
+    if (!codirectorPassword) codirectorPassword = generateCodirectorPassword();
+    if (!sceneName) sceneName = '1';
+  }
 
   function pruneStalePeers() {
     const now = Date.now();
     for (const [id, p] of peers.entries()) {
       if (now - (p.lastSeenAt || now) > STALE_PEER_MS) {
         peers.delete(id);
-        if (videoOwnerId === id) videoOwnerId = null;
+        if (primaryDirectorId === id) primaryDirectorId = null;
       }
     }
   }
 
-  function reconcileVideoOwner() {
-    if (videoOwnerId) {
-      const owner = peers.get(videoOwnerId);
-      if (!owner || owner.role !== 'dashboard') videoOwnerId = null;
+  function reconcilePrimaryDirector() {
+    if (primaryDirectorId) {
+      const owner = peers.get(primaryDirectorId);
+      if (!owner || owner.role !== 'dashboard') primaryDirectorId = null;
     }
-    let obsViewers = 0;
-    for (const p of peers.values()) {
-      if (p.role === 'viewer') obsViewers++;
-    }
-    if (!videoOwnerId && obsViewers === 0) {
+    if (!primaryDirectorId) {
       for (const p of peers.values()) {
         if (p.role === 'dashboard') {
-          videoOwnerId = p.id;
+          primaryDirectorId = p.id;
           break;
         }
       }
@@ -219,16 +253,16 @@ export function createMobileHub({ loadState, saveState } = {}) {
   }
 
   function decorateSlot(s) {
-    const resolvedPushUrl = buildSlotPushUrl(s);
-    const resolvedEmbedUrl = buildSlotEmbedUrl(s);
+    ensureRoomDefaults();
     return {
       ...s,
-      resolvedPushUrl,
-      resolvedEmbedUrl
+      resolvedPushUrl: buildSlotPushUrl(s, roomName, roomPassword),
+      resolvedEmbedUrl: buildSlotEmbedUrl(s, roomName, roomPassword)
     };
   }
 
   function snapshot() {
+    ensureRoomDefaults();
     let obsConnected = 0;
     let viewersConnected = 0;
     let phonesConnected = 0;
@@ -247,6 +281,14 @@ export function createMobileHub({ loadState, saveState } = {}) {
     });
     return {
       slotCount: MOBILE_SLOT_COUNT,
+      roomName,
+      codirectorPassword,
+      roomPassword,
+      sceneName,
+      directorUrl: buildMobileDirectorUrl(roomName, codirectorPassword, roomPassword, false),
+      coDirectorUrl: buildMobileDirectorUrl(roomName, codirectorPassword, roomPassword, true),
+      sceneUrl: buildMobileSceneUrl(roomName, sceneName, roomPassword),
+      roomInviteUrl: buildMobileInviteUrl(roomName, roomPassword),
       activeSlot,
       activeSeq,
       cutTimestamp,
@@ -255,7 +297,7 @@ export function createMobileHub({ loadState, saveState } = {}) {
       obsConnected,
       viewersConnected,
       dashboardsConnected,
-      videoOwnerId,
+      primaryDirectorId,
       phonesConnected,
       armedStreams,
       slots: decoratedSlots
@@ -263,21 +305,23 @@ export function createMobileHub({ loadState, saveState } = {}) {
   }
 
   function persistedSnapshot() {
+    ensureRoomDefaults();
     return {
+      roomName,
+      codirectorPassword,
+      roomPassword,
+      sceneName,
       activeSlot,
       showHud,
       standbyPool,
-      slots: slots.map(s => ({
+      slots: slots.map((s) => ({
         slot: s.slot,
         label: s.label,
         playerName: s.playerName,
         teamAbbr: s.teamAbbr,
-        ingestMode: s.ingestMode,
-        whipEndpoint: s.whipEndpoint,
         whipToken: s.whipToken,
         vdoStereo: s.vdoStereo,
         vdoBuffer: s.vdoBuffer,
-        vdoMeshcast: s.vdoMeshcast,
         vdoCustomQuery: s.vdoCustomQuery,
         customEmbedUrl: s.customEmbedUrl,
         armed: s.armed,
@@ -298,12 +342,19 @@ export function createMobileHub({ loadState, saveState } = {}) {
   async function init() {
     if (initialized) return;
     initialized = true;
+    let needsSave = false;
     if (typeof loadState === 'function') {
       const saved = await loadState();
       if (saved && typeof saved === 'object') {
+        const rn = sanitizeRoomName(saved.roomName);
+        if (rn) roomName = rn;
+        const cd = sanitizeCodirectorPassword(saved.codirectorPassword);
+        if (cd) codirectorPassword = cd;
+        if (saved.roomPassword !== undefined) roomPassword = sanitizeRoomPassword(saved.roomPassword);
+        if (saved.sceneName !== undefined) sceneName = sanitizeSceneName(saved.sceneName);
         if (Array.isArray(saved.slots)) {
           for (let i = 0; i < MOBILE_SLOT_COUNT; i++) {
-            const match = saved.slots.find(s => Number(s?.slot) === i + 1) || saved.slots[i];
+            const match = saved.slots.find((s) => Number(s?.slot) === i + 1) || saved.slots[i];
             slots[i] = normalizePersistedSlot(match, i + 1);
           }
         }
@@ -311,8 +362,13 @@ export function createMobileHub({ loadState, saveState } = {}) {
         activeSlot = savedActive >= 0 && savedActive <= MOBILE_SLOT_COUNT ? savedActive : 0;
         if (saved.showHud !== undefined) showHud = Boolean(saved.showHud);
         if (saved.standbyPool !== undefined) standbyPool = Boolean(saved.standbyPool);
+        if (!saved.roomName || !saved.codirectorPassword) needsSave = true;
+      } else {
+        needsSave = true;
       }
     }
+    ensureRoomDefaults();
+    if (needsSave) await persist();
   }
 
   function sendTo(peer, obj) {
@@ -349,12 +405,11 @@ export function createMobileHub({ loadState, saveState } = {}) {
 
     pruneStalePeers();
 
-    // Replace any ghost connection from the same browser tab so refreshes never double-count Operators.
     if (cleanClientId) {
       for (const [oldId, oldPeer] of peers.entries()) {
         if (oldPeer.role === cleanRole && oldPeer.clientId === cleanClientId) {
           peers.delete(oldId);
-          if (videoOwnerId === oldId) videoOwnerId = id;
+          if (primaryDirectorId === oldId) primaryDirectorId = id;
         }
       }
     }
@@ -369,13 +424,7 @@ export function createMobileHub({ loadState, saveState } = {}) {
       s.lastSeenAt = Date.now();
     }
 
-    if (cleanRole === 'viewer') {
-      // Give OBS Browser Source uncontested access to 1-to-1 whip.vdo.ninja feeds.
-      videoOwnerId = null;
-    } else {
-      reconcileVideoOwner();
-    }
-
+    reconcilePrimaryDirector();
     sendTo(peer, { type: 'mobile_init', peerId: id, role: cleanRole, slot: cleanSlot, state: snapshot() });
     broadcastState();
     return peer;
@@ -385,9 +434,9 @@ export function createMobileHub({ loadState, saveState } = {}) {
     const peer = peers.get(id);
     if (!peer) return;
     peers.delete(id);
-    if (videoOwnerId === id) videoOwnerId = null;
+    if (primaryDirectorId === id) primaryDirectorId = null;
     if (peer.role === 'phone' && peer.slot >= 1 && peer.slot <= MOBILE_SLOT_COUNT) {
-      const stillConnected = Array.from(peers.values()).some(p => p.role === 'phone' && p.slot === peer.slot);
+      const stillConnected = Array.from(peers.values()).some((p) => p.role === 'phone' && p.slot === peer.slot);
       if (!stillConnected) {
         const s = slots[peer.slot - 1];
         s.connected = false;
@@ -396,7 +445,7 @@ export function createMobileHub({ loadState, saveState } = {}) {
         s.fps = 0;
       }
     }
-    reconcileVideoOwner();
+    reconcilePrimaryDirector();
     broadcastState();
   }
 
@@ -427,13 +476,12 @@ export function createMobileHub({ loadState, saveState } = {}) {
   async function setActivePov(slotNum) {
     const clean = Math.floor(Number(slotNum) || 0);
     if (clean < 0 || clean > MOBILE_SLOT_COUNT) {
-      throw new Error(`Active POV slot must be 0 (off) or 1-${MOBILE_SLOT_COUNT}.`);
+      throw new Error(`Active POV slot must be 0 (scene) or 1-${MOBILE_SLOT_COUNT}.`);
     }
     activeSlot = clean;
     activeSeq += 1;
     cutTimestamp = Date.now();
-    const cutEvent = { type: 'pov_cut', slot: activeSlot, seq: activeSeq, at: cutTimestamp };
-    broadcast(cutEvent);
+    broadcast({ type: 'pov_cut', slot: activeSlot, seq: activeSeq, at: cutTimestamp });
     broadcastState();
     await persist();
     return { activeSlot, activeSeq, cutTimestamp };
@@ -442,7 +490,7 @@ export function createMobileHub({ loadState, saveState } = {}) {
   function requestKeyframe(slotNum) {
     const s = getSlot(slotNum);
     const msg = { type: 'keyframe_request', slot: s.slot, at: Date.now() };
-    broadcast(msg, p => (p.role === 'phone' && p.slot === s.slot) || p.role === 'obs' || p.role === 'viewer');
+    broadcast(msg, (p) => (p.role === 'phone' && p.slot === s.slot) || p.role === 'obs' || p.role === 'viewer');
     return { ok: true, slot: s.slot };
   }
 
@@ -482,21 +530,28 @@ export function createMobileHub({ loadState, saveState } = {}) {
       return;
     }
 
-    // WebRTC P2P Signaling Relay (SDP Offer / Answer / ICE Candidate)
+    if (msg.type === 'claim_director' && peer.role === 'dashboard') {
+      primaryDirectorId = id;
+      broadcastState();
+      return;
+    }
+
+    if (msg.type === 'release_director' && peer.role === 'dashboard') {
+      if (primaryDirectorId === id) {
+        primaryDirectorId = null;
+        broadcastState();
+      }
+      return;
+    }
+
     if (msg.type === 'offer' || msg.type === 'answer' || msg.type === 'ice') {
       const slot = peer.role === 'phone' ? peer.slot : Math.floor(Number(msg.slot) || 0);
       if (slot < 1 || slot > MOBILE_SLOT_COUNT) return;
-      const envelope = {
-        type: msg.type,
-        slot,
-        from: peer.role,
-        sdp: msg.sdp,
-        candidate: msg.candidate
-      };
+      const envelope = { type: msg.type, slot, from: peer.role, sdp: msg.sdp, candidate: msg.candidate };
       if (peer.role === 'phone') {
-        broadcast(envelope, p => p.role === 'obs');
+        broadcast(envelope, (p) => p.role === 'obs');
       } else if (peer.role === 'obs') {
-        broadcast(envelope, p => p.role === 'phone' && p.slot === slot);
+        broadcast(envelope, (p) => p.role === 'phone' && p.slot === slot);
       }
       return;
     }
@@ -520,20 +575,6 @@ export function createMobileHub({ loadState, saveState } = {}) {
       return;
     }
 
-    if (msg.type === 'claim_video' && peer.role === 'dashboard') {
-      videoOwnerId = id;
-      broadcastState();
-      return;
-    }
-
-    if (msg.type === 'release_video' && peer.role === 'dashboard') {
-      if (videoOwnerId === id) {
-        videoOwnerId = null;
-        broadcastState();
-      }
-      return;
-    }
-
     if (msg.type === 'audio_update' && peer.role !== 'phone') {
       const slot = Math.floor(Number(msg.slot) || 0);
       if (slot >= 1 && slot <= MOBILE_SLOT_COUNT) await updateAudio(slot, msg);
@@ -545,6 +586,7 @@ export function createMobileHub({ loadState, saveState } = {}) {
     switch (name) {
       case 'mobileGetState':
         return snapshot();
+
       case 'mobileUpdateSlot': {
         const s = getSlot(payload.slot);
         if (payload.label !== undefined) {
@@ -553,27 +595,17 @@ export function createMobileHub({ loadState, saveState } = {}) {
         }
         if (payload.playerName !== undefined) s.playerName = String(payload.playerName).trim().slice(0, 32);
         if (payload.teamAbbr !== undefined) s.teamAbbr = String(payload.teamAbbr).trim().toUpperCase().slice(0, 8);
-        if (payload.ingestMode !== undefined && VALID_INGEST_MODES.has(payload.ingestMode)) {
-          s.ingestMode = payload.ingestMode;
-        }
-        if (payload.whipEndpoint !== undefined) {
-          const cleanUrl = sanitizeHttpUrl(payload.whipEndpoint);
-          s.whipEndpoint = cleanUrl || 'https://whip.vdo.ninja';
-        }
-        if (payload.whipToken !== undefined) {
-          s.whipToken = sanitizeToken(payload.whipToken);
-        }
+        if (payload.whipToken !== undefined) s.whipToken = sanitizeToken(payload.whipToken);
         if (payload.vdoStereo !== undefined) s.vdoStereo = Boolean(payload.vdoStereo);
         if (payload.vdoBuffer !== undefined) {
           const b = String(payload.vdoBuffer);
           if (VALID_BUFFERS.has(b)) s.vdoBuffer = b;
         }
-        if (payload.vdoMeshcast !== undefined) s.vdoMeshcast = Boolean(payload.vdoMeshcast);
         if (payload.vdoCustomQuery !== undefined) s.vdoCustomQuery = sanitizeCustomQuery(payload.vdoCustomQuery);
         if (payload.customEmbedUrl !== undefined) {
           const raw = String(payload.customEmbedUrl || '').trim();
           if (raw && !sanitizeHttpUrl(raw)) {
-            throw new Error('Custom Embed URL must start with https:// or http://');
+            throw new Error('Custom URL must start with https:// or http://');
           }
           s.customEmbedUrl = sanitizeHttpUrl(raw);
         }
@@ -582,9 +614,9 @@ export function createMobileHub({ loadState, saveState } = {}) {
         await persist();
         return { slot: decorateSlot(s), state: snapshot() };
       }
+
       case 'mobileGenerateToken': {
         const s = getSlot(payload.slot);
-        s.ingestMode = s.ingestMode === 'vdo_multi' ? 'vdo_multi' : 'whip';
         s.whipToken = generateWhipToken(s.slot);
         s.armed = true;
         broadcastState();
@@ -598,25 +630,85 @@ export function createMobileHub({ loadState, saveState } = {}) {
           state: snapshot()
         };
       }
+
+      case 'mobileGenerateAll': {
+        ensureRoomDefaults();
+        const force = Boolean(payload.force);
+        let generated = 0;
+        for (const s of slots) {
+          if (force || !s.whipToken) {
+            s.whipToken = generateWhipToken(s.slot);
+            s.armed = true;
+            generated++;
+          }
+        }
+        broadcastState();
+        await persist();
+        return { generated, state: snapshot() };
+      }
+
       case 'mobileSetConfig': {
+        if (payload.roomName !== undefined) {
+          const raw = String(payload.roomName || '').trim();
+          if (!raw) {
+            roomName = generateMobileRoomName();
+          } else {
+            const clean = sanitizeRoomName(raw);
+            if (!clean) {
+              throw new Error('Room name must be at least 3 alphanumeric characters (letters, numbers, _, -).');
+            }
+            roomName = clean;
+          }
+        }
+        if (payload.codirectorPassword !== undefined) {
+          const rawCd = String(payload.codirectorPassword || '').trim();
+          if (!rawCd) {
+            codirectorPassword = generateCodirectorPassword();
+          } else {
+            const cleanCd = sanitizeCodirectorPassword(rawCd);
+            if (!cleanCd) {
+              throw new Error('Co-director key must be at least 4 alphanumeric characters (letters, numbers, _, -).');
+            }
+            codirectorPassword = cleanCd;
+          }
+        }
+        if (payload.roomPassword !== undefined) {
+          roomPassword = sanitizeRoomPassword(payload.roomPassword);
+        }
+        if (payload.sceneName !== undefined) {
+          sceneName = sanitizeSceneName(payload.sceneName);
+        }
         if (payload.showHud !== undefined) showHud = Boolean(payload.showHud);
         if (payload.standbyPool !== undefined) standbyPool = Boolean(payload.standbyPool);
         broadcastState();
         await persist();
-        return { showHud, standbyPool, state: snapshot() };
+        return {
+          roomName,
+          codirectorPassword,
+          roomPassword,
+          sceneName,
+          showHud,
+          standbyPool,
+          state: snapshot()
+        };
       }
+
       case 'mobileSetActivePov':
         return setActivePov(payload.slot);
+
       case 'mobileSetAudio': {
         const updated = await updateAudio(payload.slot, payload);
         return { slot: updated, state: snapshot() };
       }
+
       case 'mobileUpdateTelemetry': {
         const updated = applyTelemetry(payload.slot, payload);
         return { slot: updated };
       }
+
       case 'mobileRequestKeyframe':
         return requestKeyframe(payload.slot);
+
       case 'mobileClearSlot': {
         const idx = getSlot(payload.slot).slot - 1;
         slots[idx] = makeDefaultSlot(idx + 1);
@@ -625,8 +717,9 @@ export function createMobileHub({ loadState, saveState } = {}) {
         await persist();
         return { state: snapshot() };
       }
+
       default:
-        return null; // Not a mobile RPC
+        return null;
     }
   }
 

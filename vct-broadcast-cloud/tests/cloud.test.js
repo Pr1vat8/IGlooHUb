@@ -343,7 +343,7 @@ async function runTests() {
     assert.equal((await fetch(`${baseUrl}/dashboard/mobile-pov.html`, { headers: { cookie: sbEditor.cookie } })).status, 403);
     assert.equal((await fetch(`${baseUrl}/dashboard/mobile-pov.html`, { headers: { cookie: mgr.cookie } })).status, 200);
 
-    // 14. IglooCaster VDO.Ninja WHIP tokens, embed URL generation, XSS URL rejection, and OBS Mobile POV overlay
+    // 14. Pure VDO.Ninja Director's View (Mobile POV gameplay room — zero Meshcast, zero whipview)
     const genTokRes = await fetch(`${baseUrl}/api/rpc`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: mgr.cookie },
@@ -351,25 +351,41 @@ async function runTests() {
     });
     assert.equal(genTokRes.status, 200);
     const genTokBody = (await genTokRes.json()).result;
-    assert.ok(genTokBody.token.startsWith('igloo_pov1_'), 'Generated WHIP token must match slot prefix');
-    assert.ok(genTokBody.resolvedEmbedUrl.includes(`whipview=${genTokBody.token}`), 'Resolved embed URL must include whipview token');
-    assert.ok(genTokBody.resolvedEmbedUrl.includes('stereo=1'), 'Resolved embed URL must enable stereo by default');
+    assert.ok(genTokBody.token.startsWith('igloo_mob1_'), 'Generated stream ID must match mobile slot prefix');
+    assert.ok(genTokBody.state.roomName.startsWith('igloo_mob_'), 'Mobile room must auto-generate with igloo_mob_ prefix');
+    assert.ok(genTokBody.state.directorUrl.includes(`director=${genTokBody.state.roomName}`), 'Director URL must include room name');
+    assert.ok(genTokBody.state.coDirectorUrl.includes('&noclaim'), 'Co-Director URL must include &noclaim');
+    assert.ok(genTokBody.state.sceneUrl.includes(`scene=${genTokBody.state.sceneName}`), 'Scene URL must include scene');
+    assert.ok(!genTokBody.state.directorUrl.includes('meshcast'), 'Director URL must not include meshcast');
+    assert.ok(genTokBody.resolvedPushUrl.includes(`push=${genTokBody.token}`), 'Push URL must include stream ID');
+    assert.ok(genTokBody.resolvedPushUrl.includes('screenshare'), 'Mobile push URL must be screenshare');
+    assert.ok(!genTokBody.resolvedPushUrl.includes('meshcast'), 'Mobile push URL must not include meshcast');
+    assert.ok(genTokBody.resolvedEmbedUrl.includes(`view=${genTokBody.token}`), 'Solo view URL must include view token');
+    assert.ok(genTokBody.resolvedEmbedUrl.includes('&solo'), 'Solo view URL must include &solo');
+    assert.ok(!genTokBody.resolvedEmbedUrl.includes('whipview'), 'Solo view URL must not use whipview');
 
-    const updateWhipRes = await fetch(`${baseUrl}/api/rpc`, {
+    const updateMobRes = await fetch(`${baseUrl}/api/rpc`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: mgr.cookie },
       body: JSON.stringify({
         name: 'mobileUpdateSlot',
-        payload: { slot: 1, playerName: 'TENZ', teamAbbr: 'SEN', vdoBuffer: '500', vdoMeshcast: true, vdoCustomQuery: 'bitrate=9000' }
+        payload: { slot: 1, playerName: 'TENZ', teamAbbr: 'SEN', vdoBuffer: '500', vdoCustomQuery: 'bitrate=9000' }
       })
     });
-    assert.equal(updateWhipRes.status, 200);
-    const updatedSlot1 = (await updateWhipRes.json()).result.slot;
+    assert.equal(updateMobRes.status, 200);
+    const updatedSlot1 = (await updateMobRes.json()).result.slot;
     assert.equal(updatedSlot1.playerName, 'TENZ');
     assert.equal(updatedSlot1.teamAbbr, 'SEN');
     assert.ok(updatedSlot1.resolvedEmbedUrl.includes('buffer=500'));
-    assert.ok(updatedSlot1.resolvedEmbedUrl.includes('&meshcast'));
     assert.ok(updatedSlot1.resolvedEmbedUrl.includes('bitrate=9000'));
+
+    const mobGenAllRes = await fetch(`${baseUrl}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
+      body: JSON.stringify({ name: 'mobileGenerateAll', payload: {} })
+    });
+    assert.equal(mobGenAllRes.status, 200);
+    assert.equal((await mobGenAllRes.json()).result.generated, 7);
 
     // Reject javascript: XSS in customEmbedUrl
     const badEmbedRes = await fetch(`${baseUrl}/api/rpc`, {
@@ -377,43 +393,10 @@ async function runTests() {
       headers: { 'content-type': 'application/json', cookie: mgr.cookie },
       body: JSON.stringify({
         name: 'mobileUpdateSlot',
-        payload: { slot: 2, ingestMode: 'embed', customEmbedUrl: 'javascript:alert(1)' }
+        payload: { slot: 2, customEmbedUrl: 'javascript:alert(1)' }
       })
     });
     assert.equal(badEmbedRes.status, 400, 'javascript: URLs must be rejected in customEmbedUrl');
-
-    // Multi-Viewer VDO.Ninja + Meshcast mode generates both push & solo view URLs
-    const multiRes = await fetch(`${baseUrl}/api/rpc`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
-      body: JSON.stringify({
-        name: 'mobileUpdateSlot',
-        payload: { slot: 4, ingestMode: 'vdo_multi', whipToken: 'igloo_multi_test' }
-      })
-    });
-    assert.equal(multiRes.status, 200);
-    const multiSlot = (await multiRes.json()).result.slot;
-    assert.ok(multiSlot.resolvedPushUrl.includes('push=igloo_multi_test'), 'vdo_multi push URL must include push token');
-    assert.ok(multiSlot.resolvedPushUrl.includes('room=igloo_mobile'), 'vdo_multi push URL must include room=igloo_mobile');
-    assert.ok(multiSlot.resolvedPushUrl.includes('meshcast'), 'vdo_multi push URL must include meshcast');
-    assert.ok(multiSlot.resolvedEmbedUrl.includes('view=igloo_multi_test'), 'vdo_multi view URL must include view token');
-    assert.ok(multiSlot.resolvedEmbedUrl.includes('&solo'), 'vdo_multi view URL must include &solo');
-    assert.ok(multiSlot.resolvedEmbedUrl.includes('meshcast'), 'vdo_multi view URL must include meshcast');
-
-    // Raw WHEP URL in embed mode wraps inside /graphics/whep.html
-    const whepRes = await fetch(`${baseUrl}/api/rpc`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
-      body: JSON.stringify({
-        name: 'mobileUpdateSlot',
-        payload: { slot: 5, ingestMode: 'embed', customEmbedUrl: 'https://sfo.meshcast.io/whep/demo123' }
-      })
-    });
-    assert.equal(whepRes.status, 200);
-    const whepSlot = (await whepRes.json()).result.slot;
-    assert.ok(whepSlot.resolvedEmbedUrl.startsWith('/graphics/whep.html?url='), 'Raw WHEP URL must wrap in /graphics/whep.html');
-    const whepPageRes = await fetch(`${baseUrl}/graphics/whep.html`);
-    assert.equal(whepPageRes.status, 200, '/graphics/whep.html must serve 200');
 
     // Toggle HUD config
     const cfgRes = await fetch(`${baseUrl}/api/rpc`, {
@@ -429,14 +412,17 @@ async function runTests() {
     assert.equal(povOverlayRes.status, 200);
     assert.ok(povOverlayRes.headers.get('content-security-policy')?.includes('frame-src \'self\' https: http:'));
 
-    // 15. Player POV (VDO.Ninja) 10-slot hub, push/view URL generation, roster import, XSS rejection, RBAC & OBS overlay
+    // 15. Player POV (VDO.Ninja Director's View — separate camera room, zero Meshcast)
     assert.equal((await fetch(`${baseUrl}/api/player-pov/state?key=${overlayKey}`)).status, 403, 'Overlay key must be blocked from player POV');
     const ppStateInitRes = await fetch(`${baseUrl}/api/player-pov/state?key=${mobileKey}`);
     assert.equal(ppStateInitRes.status, 200, 'Mobile key must read player POV state');
     const ppInitState = (await ppStateInitRes.json()).state;
     assert.equal(ppInitState.slotCount, 10);
-    assert.ok(ppInitState.roomName && ppInitState.roomName.startsWith('igloo_room_'), 'Room name must auto-generate');
+    assert.ok(ppInitState.roomName && ppInitState.roomName.startsWith('igloo_cam_'), 'Player camera room must auto-generate with igloo_cam_ prefix');
+    assert.notEqual(ppInitState.roomName, genTokBody.state.roomName, 'Mobile POV and Player POV must use separate rooms');
     assert.ok(ppInitState.directorUrl.includes(`director=${ppInitState.roomName}`), 'Director URL must include room name');
+    assert.ok(ppInitState.coDirectorUrl.includes('&noclaim'), 'Co-Director URL must include &noclaim');
+    assert.ok(ppInitState.sceneUrl.includes(`scene=${ppInitState.sceneName}`), 'Scene URL must include scene');
 
     // Generate links for all 10 slots
     const genAllRes = await fetch(`${baseUrl}/api/rpc`, {
@@ -454,9 +440,11 @@ async function runTests() {
       assert.ok(s.resolvedPushUrl.includes('webcam'), `Slot ${s.slot} default push URL must be webcam`);
       assert.ok(s.resolvedPushUrl.includes('noaudio'), `Slot ${s.slot} default push URL must include noaudio`);
       assert.ok(!s.resolvedPushUrl.includes('screenshare'), `Slot ${s.slot} default push URL must not be screenshare`);
+      assert.ok(!s.resolvedPushUrl.includes('meshcast'), `Slot ${s.slot} push URL must not include meshcast`);
       assert.ok(s.resolvedViewUrl.includes(`view=${s.streamId}`), `Slot ${s.slot} view URL must include streamId`);
       assert.ok(s.resolvedViewUrl.includes('&solo'), `Slot ${s.slot} view URL must include &solo for receiver-only mode`);
       assert.ok(s.resolvedViewUrl.includes('cleanoutput'), `Slot ${s.slot} view URL must include cleanoutput`);
+      assert.ok(!s.resolvedViewUrl.includes('meshcast'), `Slot ${s.slot} view URL must not include meshcast`);
     }
 
     // Switch slot 1 to screen share mode and check push URL flags
@@ -501,23 +489,8 @@ async function runTests() {
     assert.equal(ppAfter.activeSlot, 6);
     assert.equal(ppAfter.slots[5].audioGain, 115);
     assert.equal(ppAfter.slots[5].audioMuted, true);
+    assert.equal(typeof ppAfter.dashboardsConnected, 'number', 'Player POV state must expose dashboardsConnected');
     assert.ok(ppAfter.slots[0].teamAbbr || ppAfter.slots[5].teamAbbr, 'Import roster should populate team tags');
-
-    // Bulk enable Meshcast relay for multi-viewer Player POV support
-    const meshAllRes = await fetch(`${baseUrl}/api/rpc`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie: mgr.cookie },
-      body: JSON.stringify({ name: 'playerPovSetAllMeshcast', payload: { enabled: true } })
-    });
-    assert.equal(meshAllRes.status, 200);
-    const meshAllState = (await meshAllRes.json()).result.state;
-    assert.equal(meshAllState.allMeshcast, true);
-    assert.equal(typeof meshAllState.dashboardsConnected, 'number', 'Player POV state must expose dashboardsConnected');
-    for (const s of meshAllState.slots) {
-      if (s.captureMode === 'custom') continue;
-      assert.ok(s.resolvedPushUrl.includes('&meshcast'), `Slot ${s.slot} push URL must include &meshcast`);
-      assert.ok(s.resolvedViewUrl.includes('&meshcast'), `Slot ${s.slot} view URL must include &meshcast`);
-    }
 
     // RBAC on dashboard page & OBS overlay CSP
     assert.equal((await fetch(`${baseUrl}/dashboard/player-pov.html`, { headers: { cookie: sbEditor.cookie } })).status, 403);
