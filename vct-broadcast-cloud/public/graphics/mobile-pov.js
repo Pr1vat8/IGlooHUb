@@ -1,88 +1,166 @@
 'use strict';
 (() => {
-  const stage = document.getElementById('povStage');
-  const pool = document.getElementById('iframePool');
-  const hud = document.getElementById('povHud');
-
+  const SLOT_COUNT = 8;
   const params = new URLSearchParams(location.search);
-  const key = params.get('key') || '';
-  const pinnedSlot = Math.floor(Number(params.get('slot') || 0));
+  const mobileKey = params.get('key') || '';
+  const pinnedSlot = (() => {
+    const n = Math.floor(Number(params.get('slot')) || 0);
+    return n >= 1 && n <= SLOT_COUNT ? n : 0;
+  })();
+  const hudOverride = params.has('hud') ? params.get('hud') !== '0' : null;
+  const poolOverride = params.has('pool') ? params.get('pool') !== '0' : null;
 
+  const iframePool = document.getElementById('iframePool');
+  const povHud = document.getElementById('povHud');
+
+  // slot -> { iframe, url }
+  const pool = new Map();
   let state = null;
-  let currentUrl = '';
-  let frameEl = null;
   let ws = null;
-  let reconnectTimer = null;
   let pingTimer = null;
-  let rafPending = false;
+  let reconnectTimer = null;
 
-  function fitViewport() {
-    const vw = window.innerWidth || 1920;
-    const vh = window.innerHeight || 1080;
-    if (vw === 1920 && vh === 1080) {
-      stage.style.transform = 'none';
-      return;
-    }
-    const scale = Math.min(vw / 1920, vh / 1080);
-    stage.style.transformOrigin = 'top left';
-    stage.style.transform = `scale(${scale})`;
-  }
-  window.addEventListener('resize', fitViewport);
-  fitViewport();
-
-  function unmountFrame() {
-    if (!frameEl) return;
+  function safeHttpUrl(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return '';
     try {
-      frameEl.onload = null;
-      frameEl.src = 'about:blank';
-      frameEl.remove();
-    } catch (_) {}
-    frameEl = null;
-    currentUrl = '';
-  }
-
-  function resolveUrl() {
-    if (!state) return '';
-    if (pinnedSlot >= 1 && pinnedSlot <= (Number(state.slotCount) || 8)) {
-      const slotObj = state.slots?.find(s => s.slot === pinnedSlot);
-      return String(slotObj?.resolvedEmbedUrl || '');
+      const u = new URL(str);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+      return u.toString();
+    } catch (_) {
+      return '';
     }
-    return String(state.sceneUrl || '');
   }
 
-  function reconcileNow() {
-    rafPending = false;
-    hud.hidden = true;
-    const targetUrl = resolveUrl();
-    if (!targetUrl) {
-      unmountFrame();
+  function destroyFrame(slotNum) {
+    const entry = pool.get(slotNum);
+    if (!entry) return;
+    entry.iframe.onload = null;
+    entry.iframe.src = 'about:blank';
+    entry.iframe.remove();
+    pool.delete(slotNum);
+  }
+
+  function sendAudio(entry, muted, gainPct = 100) {
+    if (!entry?.iframe?.contentWindow) return;
+    try {
+      const vol = muted ? 0 : Math.max(0, Math.min(1.5, Number(gainPct || 0) / 100));
+      entry.iframe.contentWindow.postMessage({ mute: Boolean(muted) }, '*');
+      entry.iframe.contentWindow.postMessage({ volume: vol }, '*');
+    } catch (_) {}
+  }
+
+  function createFrame(slotNum, url) {
+    const iframe = document.createElement('iframe');
+    iframe.className = 'pov-frame';
+    iframe.allow = 'autoplay; fullscreen; encrypted-media';
+    iframe.referrerPolicy = 'no-referrer';
+    iframe.dataset.slot = String(slotNum);
+    iframe.src = url;
+    const entry = { iframe, url };
+    iframe.addEventListener('load', () => {
+      if (!state) return;
+      const targetSlot = pinnedSlot || state.activeSlot;
+      const slot = state.slots[slotNum - 1];
+      if (!slot) return;
+      const onAir = slotNum === targetSlot;
+      sendAudio(entry, !onAir || Boolean(slot.gameAudioMuted), slot.gameAudioGain);
+    });
+    iframePool.appendChild(iframe);
+    pool.set(slotNum, entry);
+    return entry;
+  }
+
+  function renderHud(targetSlot) {
+    const showHud = hudOverride !== null ? hudOverride : (state?.showHud !== false);
+    if (!showHud || !targetSlot || !state) {
+      povHud.hidden = true;
       return;
     }
-    if (currentUrl === targetUrl && frameEl) return;
-    unmountFrame();
-    const iframe = document.createElement('iframe');
-    iframe.className = 'pov-frame is-onair';
-    iframe.allow = 'autoplay; fullscreen; camera; microphone; display-capture';
-    iframe.setAttribute('referrerpolicy', 'no-referrer');
-    iframe.src = targetUrl;
-    pool.appendChild(iframe);
-    frameEl = iframe;
-    currentUrl = targetUrl;
+    const slot = state.slots[targetSlot - 1];
+    if (!slot) {
+      povHud.hidden = true;
+      return;
+    }
+    povHud.innerHTML = '';
+
+    const slotBadge = document.createElement('span');
+    slotBadge.className = 'pov-hud-slot';
+    slotBadge.textContent = `POV ${String(slot.slot).padStart(2, '0')}`;
+
+    const meta = document.createElement('div');
+    meta.className = 'pov-hud-meta';
+    if (slot.teamAbbr) {
+      const teamEl = document.createElement('span');
+      teamEl.className = 'pov-hud-team';
+      teamEl.textContent = slot.teamAbbr;
+      meta.appendChild(teamEl);
+    }
+    const playerEl = document.createElement('span');
+    playerEl.className = 'pov-hud-player';
+    playerEl.textContent = slot.playerName || slot.label || `POV ${slot.slot}`;
+    meta.appendChild(playerEl);
+
+    povHud.append(slotBadge, meta);
+    povHud.hidden = false;
   }
 
-  function scheduleReconcile() {
-    if (rafPending) return;
-    rafPending = true;
-    requestAnimationFrame(reconcileNow);
+  function syncOverlay() {
+    if (!state || !Array.isArray(state.slots)) return;
+    const targetSlot = pinnedSlot || Number(state.activeSlot || 0);
+    const warmPool = !pinnedSlot && (poolOverride !== null ? poolOverride : state.standbyPool !== false);
+
+    for (let i = 1; i <= SLOT_COUNT; i++) {
+      const slot = state.slots[i - 1];
+      const url = safeHttpUrl(slot?.resolvedEmbedUrl);
+      const isOnAir = i === targetSlot;
+      const shouldMount = Boolean(url) && (pinnedSlot ? i === pinnedSlot : (isOnAir || (warmPool && Boolean(slot.armed))));
+
+      const existing = pool.get(i);
+      if (!shouldMount) {
+        if (existing) destroyFrame(i);
+        continue;
+      }
+      if (existing && existing.url !== url) {
+        destroyFrame(i);
+      }
+      const entry = pool.get(i) || createFrame(i, url);
+      entry.iframe.classList.toggle('is-onair', isOnAir);
+      sendAudio(entry, !isOnAir || Boolean(slot.gameAudioMuted), slot.gameAudioGain);
+    }
+
+    renderHud(targetSlot);
+  }
+
+  function buildWsUrl() {
+    const q = new URLSearchParams({ role: 'obs' });
+    if (mobileKey) q.set('key', mobileKey);
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${location.host}/api/mobile/signal?${q.toString()}`;
+  }
+
+  async function fetchInitial() {
+    try {
+      const q = mobileKey ? `?key=${encodeURIComponent(mobileKey)}` : '';
+      const res = await fetch(`/api/mobile/state${q}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const body = await res.json();
+      if (body?.state) {
+        state = body.state;
+        syncOverlay();
+      }
+    } catch (_) {}
   }
 
   function connect() {
     clearTimeout(reconnectTimer);
     clearInterval(pingTimer);
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const q = new URLSearchParams({ role: 'viewer' });
-    if (key) q.set('key', key);
-    ws = new WebSocket(`${proto}//${location.host}/api/mobile/signal?${q.toString()}`);
+    try {
+      ws = new WebSocket(buildWsUrl());
+    } catch (_) {
+      reconnectTimer = setTimeout(connect, 2200);
+      return;
+    }
 
     ws.addEventListener('open', () => {
       pingTimer = setInterval(() => {
@@ -92,38 +170,40 @@
       }, 25000);
     });
 
-    ws.addEventListener('message', (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        if ((msg.type === 'mobile_init' || msg.type === 'mobile_state') && msg.state) {
-          state = msg.state;
-          scheduleReconcile();
+    ws.addEventListener('message', (event) => {
+      let msg;
+      try { msg = JSON.parse(event.data); } catch (_) { return; }
+      if ((msg.type === 'mobile_init' || msg.type === 'mobile_state') && msg.state) {
+        state = msg.state;
+        syncOverlay();
+      } else if (msg.type === 'pov_cut' && state) {
+        state.activeSlot = Number(msg.slot) || 0;
+        syncOverlay();
+      } else if (msg.type === 'audio_update' && state && msg.slot >= 1 && msg.slot <= SLOT_COUNT) {
+        const s = state.slots[msg.slot - 1];
+        if (s) {
+          if (msg.gameAudioGain !== undefined) s.gameAudioGain = msg.gameAudioGain;
+          if (msg.gameAudioMuted !== undefined) s.gameAudioMuted = msg.gameAudioMuted;
+          syncOverlay();
         }
-      } catch (_) {}
+      }
     });
 
-    const retry = () => {
+    const schedule = () => {
       clearInterval(pingTimer);
-      reconnectTimer = setTimeout(connect, 2000);
+      reconnectTimer = setTimeout(connect, 2200);
     };
-    ws.addEventListener('close', retry);
+    ws.addEventListener('close', schedule);
     ws.addEventListener('error', () => { try { ws.close(); } catch (_) {} });
   }
 
-  window.addEventListener('beforeunload', unmountFrame);
+  window.addEventListener('beforeunload', () => {
+    clearInterval(pingTimer);
+    clearTimeout(reconnectTimer);
+    for (const slotNum of Array.from(pool.keys())) destroyFrame(slotNum);
+    try { if (ws) ws.close(); } catch (_) {}
+  });
 
-  (async () => {
-    try {
-      const q = key ? `?key=${encodeURIComponent(key)}` : '';
-      const res = await fetch(`/api/mobile/state${q}`, { cache: 'no-store' });
-      if (res.ok) {
-        const body = await res.json();
-        if (body?.state) {
-          state = body.state;
-          scheduleReconcile();
-        }
-      }
-    } catch (_) {}
-    connect();
-  })();
+  fetchInitial();
+  connect();
 })();

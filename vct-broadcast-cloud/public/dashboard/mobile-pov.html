@@ -3,102 +3,149 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Mobile POV — VDO.Ninja Director's View — IglooHub</title>
+  <title>Mobile POV Director — IglooHub</title>
   <link rel="stylesheet" href="/css/igloo.css?v=8">
   <link rel="stylesheet" href="shared.css?v=8">
-  <link rel="stylesheet" href="mobile-pov.css?v=15">
+  <link rel="stylesheet" href="mobile-pov.css?v=16">
 </head>
 <body>
-  <div class="app">
+  <div class="app" id="directorApp">
     <div class="topline">
       <div>
-        <div class="eyebrow">VDO.NINJA DIRECTOR · GAMEPLAY ROOM · ZERO MESHCAST</div>
-        <h1>Mobile POV — Director's View</h1>
-        <p>Dedicated room for gameplay screen shares. Primary operator runs Director's View while extra crew join automatically as Co-Directors — everyone sees every feed simultaneously and switches OBS Scene 1 together.</p>
+        <div class="eyebrow">IGLOOHUB DIRECTOR'S ROOM · VDO.NINJA GAMEPLAY · 8 SLOTS</div>
+        <h1>Mobile POV Director</h1>
+        <p>Multi-viewer custom Director's Room backed by a dedicated pure VDO.Ninja gameplay room. Click any live preview or press 1–8 to cut to ON AIR with zero reload.</p>
       </div>
       <div class="top-controls">
-        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="copyRoomInviteBtn" title="Copy generic screen-share join link for this Mobile POV room">Copy Room Invite Link</button>
-        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="roomSettingsBtn" title="Configure room name, scene, and co-director key">Room Settings</button>
-        <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="copyObsOverlayBtn" title="Copy 1920x1080 OBS Browser Source URL (displays VDO.Ninja Scene 1)">Copy OBS Scene URL</button>
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="generateAllBtn" title="Generate pure VDO.Ninja stream links for empty slots">Generate All Links</button>
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="roomSettingsBtn" title="Edit room name and optional password">Room Settings</button>
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="copyRoomInviteBtn" title="Copy generic screen-share invite link for this room">Copy Room Invite</button>
+        <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="copyObsOverlayBtn" title="Copy 1920x1080 OBS Browser Source switcher URL">Copy OBS Overlay URL</button>
         <div class="status-indicator" id="signalStatus"><i></i>CONNECTING...</div>
       </div>
     </div>
 
-    <!-- Main ON AIR Program Monitor (VDO.Ninja Scene 1) -->
-    <section class="dv-card" id="programCard">
-      <div class="dv-card-head">
-        <div class="dv-title-row">
-          <span class="onair active" id="programBadge">SCENE 1 · ON AIR</span>
-          <span class="dv-title" id="programRoomText">Room: —</span>
+    <!-- Main ON AIR Program Stage -->
+    <section class="program-stage" id="programStage" aria-label="Main ON AIR Program Monitor">
+      <div class="program-toolbar">
+        <div class="program-status-group">
+          <span class="onair" id="programBadge">OFF AIR</span>
+          <span class="program-label" id="programLabel">No Active POV</span>
+          <span class="ig-badge" id="armedBadge">0 / 8 Armed</span>
           <span class="ig-badge" id="operatorsBadge">Operators: 1</span>
-          <span class="ig-badge" id="roleBadge">Primary Director</span>
-          <span class="ig-badge" id="obsBadge">OBS Scene: Waiting</span>
+          <span class="ig-badge" id="obsBadge">OBS Overlay: Waiting</span>
+          <span class="ig-badge mono-badge" id="roomBadge">Room: —</span>
         </div>
-        <div class="dv-controls">
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleProgramBtn">Program Monitor: ON</button>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleProgramAudioBtn">Program Audio: Muted</button>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="reloadSceneBtn">↻ Reload Scene</button>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="fullscreenSceneBtn">Fullscreen</button>
+        <div class="program-actions">
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="programAudioBtn">Program Audio: Muted</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="fullscreenBtn">Fullscreen</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleMultiviewBtn">Live Multiview: ON</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleHudBtn">HUD: ON</button>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleWarmPoolBtn">0ms Warm Pool: ON</button>
+          <span class="hotkey-hint">Hotkeys: 1–8 Cut · 0 Off</span>
+          <button type="button" class="ig-btn ig-btn-sm ig-btn-danger" id="cutOffAirBtn">Cut Off Air</button>
         </div>
       </div>
-      <div class="dv-scene-wrap" id="sceneViewport">
-        <div class="dv-placeholder" id="scenePlaceholder">Loading VDO.Ninja Scene 1...</div>
+
+      <div class="program-viewport" id="programViewport">
+        <div class="program-standby" id="programStandby">
+          <div class="standby-mark">STANDBY</div>
+          <div class="standby-title" id="standbyTitle">Select any POV slot below or press 1–8 to cut live</div>
+          <div class="standby-sub" id="standbySub">Dedicated pure VDO.Ninja gameplay room — all crew view simultaneously with zero Meshcast.</div>
+        </div>
+        <div class="program-hud-overlay" id="programHudOverlay" hidden>
+          <span class="hud-slot" id="hudSlotText">POV 01</span>
+          <span class="hud-team" id="hudTeamText" hidden></span>
+          <span class="hud-player" id="hudPlayerText"></span>
+        </div>
       </div>
     </section>
 
-    <!-- Embedded VDO.Ninja Director's View (Primary / Co-Director) -->
-    <section class="dv-card" id="directorCard">
-      <div class="dv-card-head">
-        <div class="dv-title-row">
-          <span class="dv-title">VDO.Ninja Director's Room</span>
-          <span class="dv-role-hint" id="directorModeHint">Click "Add to Scene 1" on any phone feed to cut it live to Program &amp; OBS.</span>
-        </div>
-        <div class="dv-controls">
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="switchDirectorRoleBtn">Co-Director Mode</button>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="reloadDirectorBtn">↻ Reload Director</button>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="fullscreenDirectorBtn">Fullscreen</button>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-primary" id="popOutDirectorBtn">Pop Out ↗</button>
-        </div>
+    <!-- Multiviewer Section Header -->
+    <div class="section-bar">
+      <div class="section-bar-left">
+        <span class="section-title-text">LIVE MULTIVIEWER — 8 GAMEPLAY POV SLOTS</span>
+        <span class="section-sub-text">Zero-reload single-iframe stage · every armed feed stays live for all operators</span>
       </div>
-      <div class="dv-director-wrap" id="directorViewport">
-        <div class="dv-placeholder" id="directorPlaceholder">Loading VDO.Ninja Director's View...</div>
-      </div>
-    </section>
+      <span class="section-sub-text">Click any live preview to cut straight to ON AIR</span>
+    </div>
 
-    <!-- Labeled Phone Invite Links Drawer (Zero video iframes = ultra-low RAM) -->
-    <section class="dv-card">
-      <div class="dv-card-head">
-        <div class="dv-title-row">
-          <span class="dv-title">Labeled Phone Screen-Share Links (Slots 01–08)</span>
-          <span class="dv-role-hint">Send these so players appear in Director's View already named &amp; ready.</span>
-        </div>
-        <div class="dv-controls">
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="generateAllBtn">Generate All Links</button>
-          <button type="button" class="ig-btn ig-btn-sm ig-btn-ghost" id="toggleLinksBtn">Hide Links</button>
+    <!-- 8-Slot Grid -->
+    <div class="pov-grid" id="povGrid"></div>
+
+    <!-- Persistent Zero-Reload Single-Iframe Stage (positioned over #programViewport or card .slot-live-viewport) -->
+    <div id="liveFeedStage" class="live-feed-stage"></div>
+  </div>
+
+  <!-- Slot Setup Modal -->
+  <div class="ig-modal-backdrop" id="setupModal" hidden>
+    <div class="ig-modal dv-modal" role="dialog" aria-modal="true" aria-labelledby="setupModalTitle">
+      <h3 id="setupModalTitle">Setup Mobile POV Slot</h3>
+      <p class="ig-muted" style="font-size:12px; margin-top:4px;">Pure VDO.Ninja room push/view parameters — zero Meshcast, multi-viewer compatible.</p>
+
+      <div class="modal-grid-2 mt-sm">
+        <label class="ig-field">Stream ID (used in push &amp; view URLs)
+          <input id="setupStreamId" class="ig-input mono-input" maxlength="64" placeholder="igloo_mob1_...">
+        </label>
+        <label class="ig-field">Capture Mode
+          <select id="setupCaptureMode" class="ig-input">
+            <option value="screen">Screen Share (Gameplay Default)</option>
+            <option value="webcam">Camera / Facecam</option>
+            <option value="both">Player Choice (Screen or Cam)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="modal-grid-2 mt-sm">
+        <label class="ig-field">Viewer Jitter Buffer (ms)
+          <select id="setupBuffer" class="ig-input">
+            <option value="0">0 ms (Lowest Latency)</option>
+            <option value="500">500 ms (Balanced)</option>
+            <option value="1000">1000 ms (Smooth / High Ping)</option>
+            <option value="off">Auto (VDO.Ninja Default)</option>
+          </select>
+        </label>
+        <label class="ig-field">Custom Extra Query Flags
+          <input id="setupCustomQuery" class="ig-input mono-input" maxlength="200" placeholder="e.g. bitrate=9000&amp;codec=h264">
+        </label>
+      </div>
+
+      <div class="modal-checks mt-sm">
+        <label class="check-row"><input type="checkbox" id="setupStereo"> Stereo Audio (<code>&amp;stereo=1</code>)</label>
+        <label class="check-row"><input type="checkbox" id="setupArmed"> Armed (show in Multiviewer &amp; OBS Warm Pool)</label>
+      </div>
+
+      <div class="pair-field-head mt-sm">
+        <span>Phone Push URL</span>
+        <button type="button" class="ig-btn ig-btn-sm" id="copySetupPushBtn">Copy</button>
+      </div>
+      <div class="pair-box" id="setupPushBox">—</div>
+
+      <div class="pair-field-head">
+        <span>Pinned OBS Browser Source URL (this slot only)</span>
+        <button type="button" class="ig-btn ig-btn-sm" id="copyPinnedObsBtn">Copy</button>
+      </div>
+      <div class="pair-box" id="setupPinnedObsBox">—</div>
+
+      <div class="ig-modal-actions">
+        <button type="button" class="ig-btn ig-btn-danger" id="clearSlotBtn">Clear Slot</button>
+        <div class="inline-btns">
+          <button type="button" class="ig-btn ig-btn-ghost" id="closeSetupModal">Cancel</button>
+          <button type="button" class="ig-btn ig-btn-primary" id="saveSetupModalBtn">Save Slot</button>
         </div>
       </div>
-      <div class="invite-grid" id="inviteGrid"></div>
-    </section>
+    </div>
   </div>
 
   <!-- Room Settings Modal -->
   <div class="ig-modal-backdrop" id="roomModal" hidden>
     <div class="ig-modal dv-modal" role="dialog" aria-modal="true" aria-labelledby="roomModalTitle">
-      <h3>Mobile POV — VDO.Ninja Room Settings</h3>
-      <p class="ig-muted" style="font-size:12px; margin-top:4px;">This room is separate from Player POV cameras. Share the Co-Director URL if an assistant opens VDO.Ninja directly.</p>
+      <h3 id="roomModalTitle">Mobile POV — Room Settings</h3>
+      <p class="ig-muted" style="font-size:12px; margin-top:4px;">Dedicated gameplay room (separate from Player POV cameras). Leave Room Name blank to generate a fresh room ID.</p>
 
       <div class="modal-grid-2 mt-sm">
         <label class="ig-field">Room Name (letters, numbers, _, -)
           <input id="modalRoomName" class="ig-input mono-input" maxlength="40" placeholder="igloo_mob_...">
-        </label>
-        <label class="ig-field">OBS Scene Number / Name
-          <input id="modalSceneName" class="ig-input mono-input" maxlength="24" placeholder="1">
-        </label>
-      </div>
-
-      <div class="modal-grid-2 mt-sm">
-        <label class="ig-field">Co-Director Key (min 4 chars)
-          <input id="modalCdPass" class="ig-input mono-input" maxlength="32" placeholder="cd_...">
         </label>
         <label class="ig-field">Optional Room Password
           <input id="modalRoomPass" class="ig-input mono-input" maxlength="32" placeholder="Leave blank for none">
@@ -106,25 +153,13 @@
       </div>
 
       <div class="pair-field-head mt-sm">
-        <span>Primary Director URL</span>
-        <button type="button" class="ig-btn ig-btn-sm" id="copyDirUrlBtn">Copy</button>
+        <span>Room Invite Link (Generic Screen-Share Join)</span>
+        <button type="button" class="ig-btn ig-btn-sm" id="copyInviteModalBtn">Copy</button>
       </div>
-      <div class="pair-box" id="dirUrlBox">—</div>
-
-      <div class="pair-field-head">
-        <span>Co-Director URL (No Claim)</span>
-        <button type="button" class="ig-btn ig-btn-sm" id="copyCoDirUrlBtn">Copy</button>
-      </div>
-      <div class="pair-box" id="coDirUrlBox">—</div>
-
-      <div class="pair-field-head">
-        <span>Direct VDO.Ninja Scene URL</span>
-        <button type="button" class="ig-btn ig-btn-sm" id="copySceneUrlBtn">Copy</button>
-      </div>
-      <div class="pair-box" id="sceneUrlBox">—</div>
+      <div class="pair-box" id="inviteUrlBox">—</div>
 
       <div class="ig-modal-actions">
-        <span class="dv-role-hint">Tip: leave Room Name blank to generate a fresh room.</span>
+        <span class="ig-muted" style="font-size:11.5px;">Changes update all 8 phone push &amp; solo view links immediately.</span>
         <div class="inline-btns">
           <button type="button" class="ig-btn ig-btn-ghost" id="closeRoomModal">Cancel</button>
           <button type="button" class="ig-btn ig-btn-primary" id="saveRoomModalBtn">Save Room</button>
@@ -135,6 +170,6 @@
 
   <script src="/js/igloo-ui.js?v=8"></script>
   <script src="/js/broadcast-client.js?v=8"></script>
-  <script src="mobile-pov.js?v=15"></script>
+  <script src="mobile-pov.js?v=16"></script>
 </body>
 </html>

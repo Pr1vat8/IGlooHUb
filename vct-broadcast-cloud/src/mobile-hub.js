@@ -1,6 +1,7 @@
 export const MOBILE_SLOT_COUNT = 8;
 
 const VALID_TRANSPORTS = new Set(['offline', 'usb', 'lan', 'wan', 'whip', 'rtmp', 'srt', 'vdo']);
+const VALID_CAPTURE_MODES = new Set(['screen', 'webcam', 'both']);
 const VALID_CODECS = new Set(['h265', 'h264', 'av1', 'vp8', 'vp9']);
 const VALID_BUFFERS = new Set(['off', '0', '500', '1000']);
 const TOKEN_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -112,12 +113,19 @@ export function buildSlotPushUrl(slot, roomName = '', roomPassword = '') {
   const token = sanitizeToken(slot.whipToken);
   const room = sanitizeRoomName(roomName);
   if (!token || !room) return '';
+  const mode = VALID_CAPTURE_MODES.has(slot.captureMode) ? slot.captureMode : 'screen';
   const params = [`push=${encodeURIComponent(token)}`, `room=${encodeURIComponent(room)}`];
   const pw = sanitizeRoomPassword(roomPassword);
   if (pw) params.push(`password=${encodeURIComponent(pw)}`);
   const label = String(slot.playerName || slot.label || '').trim().slice(0, 32);
   if (label) params.push(`label=${encodeURIComponent(label)}`);
-  params.push('screenshare', 'quality=0', 'stereo=1');
+  if (mode === 'webcam') {
+    params.push('webcam', 'quality=1', 'noaudio');
+  } else if (mode === 'both') {
+    params.push('quality=0', 'stereo=1');
+  } else {
+    params.push('screenshare', 'quality=0', 'stereo=1');
+  }
   return `https://vdo.ninja/?${params.join('&')}`;
 }
 
@@ -146,6 +154,7 @@ function makeDefaultSlot(slot) {
     playerName: '',
     teamAbbr: '',
     deviceName: '',
+    captureMode: 'screen', // 'screen' | 'webcam' | 'both'
     whipToken: '', // reused as VDO.Ninja stream ID for backwards compatibility
     vdoStereo: true,
     vdoBuffer: '0',
@@ -172,12 +181,14 @@ function makeDefaultSlot(slot) {
 function normalizePersistedSlot(raw, slot) {
   const base = makeDefaultSlot(slot);
   if (!raw || typeof raw !== 'object') return base;
+  const captureMode = VALID_CAPTURE_MODES.has(raw.captureMode) ? raw.captureMode : base.captureMode;
   const vdoBuffer = VALID_BUFFERS.has(String(raw.vdoBuffer ?? '0')) ? String(raw.vdoBuffer ?? '0') : '0';
   return {
     ...base,
     label: String(raw.label || base.label).trim().slice(0, 32) || base.label,
     playerName: String(raw.playerName || '').trim().slice(0, 32),
     teamAbbr: String(raw.teamAbbr || '').trim().toUpperCase().slice(0, 8),
+    captureMode,
     whipToken: sanitizeToken(raw.whipToken),
     vdoStereo: raw.vdoStereo !== undefined ? Boolean(raw.vdoStereo) : true,
     vdoBuffer,
@@ -319,6 +330,7 @@ export function createMobileHub({ loadState, saveState } = {}) {
         label: s.label,
         playerName: s.playerName,
         teamAbbr: s.teamAbbr,
+        captureMode: s.captureMode,
         whipToken: s.whipToken,
         vdoStereo: s.vdoStereo,
         vdoBuffer: s.vdoBuffer,
@@ -595,6 +607,9 @@ export function createMobileHub({ loadState, saveState } = {}) {
         }
         if (payload.playerName !== undefined) s.playerName = String(payload.playerName).trim().slice(0, 32);
         if (payload.teamAbbr !== undefined) s.teamAbbr = String(payload.teamAbbr).trim().toUpperCase().slice(0, 8);
+        if (payload.captureMode !== undefined && VALID_CAPTURE_MODES.has(payload.captureMode)) {
+          s.captureMode = payload.captureMode;
+        }
         if (payload.whipToken !== undefined) s.whipToken = sanitizeToken(payload.whipToken);
         if (payload.vdoStereo !== undefined) s.vdoStereo = Boolean(payload.vdoStereo);
         if (payload.vdoBuffer !== undefined) {
